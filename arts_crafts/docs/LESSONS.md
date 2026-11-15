@@ -841,3 +841,91 @@ todo o desenho do jogo são feitos **por código**, no canvas. Nenhum arquivo de
 imagem, nenhum serviço remoto. As cores de tinta são oito valores no código, e a
 receita guarda o **índice** da cor, não o hex — mudar a paleta não estraga o que
 a criança já salvou.
+
+## 41. Profundidade com o sinal trocado não aparece; aparece no toque
+
+O renderizador do Estúdio 3D tinha `depth = y·sin(pitch) + z·cos(pitch)` e o
+comentário dizia "cresce para longe do observador". Era o contrário: com a
+câmera em cima e à frente olhando para a origem, afastar-se **diminui** esse
+valor. O pintor desenhava o mais perto primeiro, e ficava tudo por baixo do mais
+longe.
+
+Isso passou despercebido por duas telas de teste porque duas peças na grade
+raramente se sobrepõem: sem sobreposição, a ordem de desenho não muda nada.
+Quem acusou foi o **toque**: a peça escolhida era a de trás. Um erro de
+profundidade vale para o desenho e para o toque, e o toque é o que se mede.
+
+O conserto foi negar o valor e virar o teste de face de trás (`normal[2] >= 0`).
+Os dois andam juntos: um sinal de profundidade e o descarte de face usam a mesma
+convenção, e mudar um sem o outro mostra o interior da peça.
+
+**Regra.** Se existe uma profundidade, escreva no código qual sinal significa
+"longe" e teste com **duas peças que se sobrepõem**. Sem sobreposição, o
+algoritmo do pintor nunca é exercitado.
+
+## 42. Toque no plano do chão não serve para peça que tem altura
+
+A primeira versão resolvia o toque desfazendo a projeção sobre o plano Y = 0.
+É uma conta exata, barata, e **errada**: tocar o topo de uma torre devolve a
+célula *atrás* dela, porque o ponto alto, desfeito no chão, cai mais para trás.
+O sintoma foi "apagar clicando na peça não apaga nada".
+
+A solução não foi corrigir a conta, foi mudar a pergunta: o toque é resolvido
+contra a **silhueta**. Cada peça vira um quadrilátero na altura do seu próprio
+meio, o chão de toda célula também é candidato, e ganha o que estiver mais perto
+da câmera. Dois detalhes que só apareceram testando:
+
+- manter o chão como candidato **mesmo em célula ocupada**, senão empilhar na
+  mesma casa para de funcionar (a peça de cima cobre a área, o toque não acha
+  nada e a segunda peça nunca entra);
+- usar o **meio** da peça, e não o topo, senão tocar o lado de uma torre alta
+  acerta o chão do vizinho.
+
+## 43. Duas contas parecidas para a mesma coisa divergem
+
+O desenho e o toque precisavam da mesma projeção. Estavam escritos em dois
+lugares, e a divergência nasceu sozinha quando o auto-ajuste de escala entrou:
+o desenho recuava a câmera por causa da altura do modelo, o toque não recuava.
+O que se via deixou de ser o que se tocava, e o erro era de ~30 pixels.
+
+**Regra.** Uma função `sceneProjection(scene)` usada pelos dois. Enquanto forem
+duas, a próxima mudança de escala quebra o toque em silêncio — o desenho
+continua bonito.
+
+## 44. `text` num construtor de elemento precisa de um ramo
+
+O ajudante `el(tag, props)` do jogo tratava `class`, `dataset`, `style` e
+`on*`, e mandava o resto para `setAttribute`. Então `{ text: 'Tamanhos' }`
+virava um atributo chamado `text` — o elemento ficava **vazio** e nada
+reclamava, porque atributo a mais não é erro. O rótulo simplesmente não
+aparecia.
+
+**Regra.** Construtor de elemento com lista de chaves especiais trata `text`
+explicitamente, ou não aceita `text` (e aí quem chama usa `.textContent`). Meio
+caminho é o pior dos dois.
+
+## 45. Câmera de escala fixa perde a torre alta
+
+Uma torre de doze peças tem ~11 unidades de altura e saía pela borda de cima do
+palco: as peças existiam, contavam na receita e não apareciam. A escala agora
+sai de dois limites geométricos — o topo do modelo e a metade da frente da base
+que a inclinação empurra para baixo — e recua só o necessário.
+
+O detalhe que importa: a escala passou a depender da **altura da pilha mais
+alta**, então a câmera muda sozinha enquanto se constrói. É por isso que ela
+precisa ser uma função da cena, e não uma constante (ver nº 43).
+
+## Proveniência do Estúdio 3D
+
+Cinco formas convexas geradas por código (esfera, cubo, cilindro, cone,
+pirâmide), sem three.js e sem nenhuma dependência nova — o app inteiro é uma
+página estática com bundle commitado, e um renderizador de verdade custaria
+mais que o resto somado. A malha de cada forma é construída uma vez e
+compartilhada; a normal é orientada para fora por teste de produto vetorial
+contra um ponto interior, e não à mão, porque acertar o sentido de dezoito faces
+à mão passa errado uma vez e depois some.
+
+A criação guarda a cena em texto (~1 KB), e a miniatura da galeria é redesenhada
+pela **mesma** função do palco — a mesma decisão do Spin Art Lab (nº 39). Um
+teste de propriedade tranca as malhas: a soma vetorial das áreas de uma
+superfície fechada é zero, então uma normal invertida faz o teste falhar.

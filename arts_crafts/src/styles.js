@@ -372,6 +372,80 @@ h2 { margin: 0 0 12px; font-size: clamp(22px, 4.4vw, 28px); }
 .spin-speed { width: 170px; accent-color: var(--accent); }
 .spin-speed-value { min-width: 34px; color: var(--ink-soft); font-weight: 700; }
 
+/* --- estúdio 3D --- */
+/* O palco tem proporção própria (1000x760) e o CSS só o encolhe. Deixar o
+   canvas se redimensionar sozinho obrigaria a reescalar a câmera a cada
+   layout, e a criança veria o modelo mudar de tamanho ao girar o tablet. */
+.s3d-game { display: grid; gap: 16px; justify-items: center; width: 100%; }
+.s3d-stage {
+  display: grid; place-items: center;
+  width: 100%; max-width: 760px; padding: 12px;
+  border: 3px solid var(--line); border-radius: var(--radius);
+  background: linear-gradient(160deg, #efe6d6, #f7efe0);
+  touch-action: none;
+}
+.s3d-canvas {
+  display: block; width: 100%; height: auto;
+  aspect-ratio: 1000 / 760;
+  border-radius: 18px;
+  cursor: grab;
+  touch-action: none;
+}
+.s3d-canvas:active { cursor: grabbing; }
+
+.s3d-bar { display: grid; gap: 12px; width: 100%; justify-items: center; }
+.s3d-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; }
+.s3d-shape {
+  padding: 2px; cursor: pointer; line-height: 0;
+  border: 3px solid var(--line); border-radius: 16px; background: #fff;
+  transition: border-color .15s, transform .15s;
+}
+.s3d-shape canvas { display: block; width: 62px; height: 62px; }
+.s3d-shape:hover { border-color: var(--accent); }
+.s3d-shape.on { border-color: var(--accent); background: #fdecd6; transform: translateY(-2px); }
+
+.s3d-color {
+  width: 44px; height: 44px; cursor: pointer; border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, .92); background: var(--swatch);
+  box-shadow: 0 2px 8px rgba(60, 40, 20, .25);
+  transition: transform .15s, border-color .15s;
+}
+.s3d-color.on { transform: scale(1.16); border-color: var(--ink); }
+
+.s3d-size {
+  width: 46px; height: 46px; padding: 0; cursor: pointer;
+  display: grid; place-items: center;
+  border: 3px solid var(--line); border-radius: 50%; background: #fff;
+  transition: border-color .15s, background .15s;
+}
+.s3d-size.on { border-color: var(--accent); background: #fdecd6; }
+.s3d-row.sizes { gap: 10px; }
+.s3d-label { color: var(--ink-soft); font-size: 14px; font-weight: 700; }
+/* O tamanho do ponto E o tamanho que a peça vai ter: um rótulo "P/M/G" seria
+   mais uma coisa para ler; o ponto é a própria informação. */
+.s3d-dot { display: block; border-radius: 50%; background: var(--ink-soft); }
+.s3d-dot-0 { width: 22px; height: 22px; }
+.s3d-dot-1 { width: 16px; height: 16px; }
+.s3d-dot-2 { width: 11px; height: 11px; }
+
+.s3d-btn {
+  min-height: 44px; padding: 8px 15px; cursor: pointer;
+  border: 2.5px solid var(--line); border-radius: 999px; background: #fff;
+  font: 600 14px 'Fredoka', sans-serif; color: var(--ink);
+  transition: border-color .15s, background .15s;
+}
+.s3d-btn:hover:not(:disabled) { border-color: var(--accent); }
+.s3d-btn.on { border-color: var(--accent-3); background: #fde3e8; }
+.s3d-btn.primary { background: var(--accent-2); border-color: var(--accent-2); color: #fff; }
+/* Um botão desabilitado que ainda parece clicável é uma promessa falsa: a
+   criança toca, nada acontece e ela conclui que o app travou. */
+.s3d-btn:disabled { opacity: .42; cursor: default; }
+
+.s3d-status {
+  min-height: 20px; margin: 0;
+  color: var(--accent-2); font-size: 14px; font-weight: 700;
+}
+
 /* --- galeria --- */
 .gallery-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
 .gallery-item { margin: 0; padding: 0; overflow: hidden; border: 3px solid var(--line); border-radius: var(--radius); background: #fff; }
@@ -410,6 +484,12 @@ h2 { margin: 0 0 12px; font-size: clamp(22px, 4.4vw, 28px); }
   .dest-list { display: grid; }
   .dest { width: 58px; height: 58px; }
   .dest::before { inset: 16px; }
+  /* Oito cores de 44px mais os vãos passam de 390px e a última sobrava sozinha
+     na segunda linha, parecendo uma cor "extra". Encolher um pouco devolve a
+     fileira única, que é o que deixa a paleta legível de relance. */
+  .s3d-color { width: 34px; height: 34px; }
+  .s3d-row.colors { gap: 5px; }
+  .s3d-shape canvas { width: 52px; height: 52px; }
 }
 @media print {
   .topbar, .nav-row, .side { display: none; }
