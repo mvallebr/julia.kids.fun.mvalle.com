@@ -9,7 +9,8 @@ import assert from 'node:assert/strict';
 
 import {
   GRID, STUDIO_SHAPES, STUDIO_SIZES, STUDIO_COLORS,
-  meshOf, project, rotate, pickTarget, sceneProjection, clampPitch, DEFAULT_CAMERA,
+  meshOf, project, rotate, rotateNormal, pickTarget, sceneProjection, clampPitch, DEFAULT_CAMERA,
+  paintScene,
   emptyScene, stackTop, shapeHeight, layout,
   encodeScene, decodeScene, sceneIsEmpty,
 } from '../src/games/studio3d-geometry.js';
@@ -240,4 +241,49 @@ test('a paleta e as formas têm tamanho fixo de arquivo', () => {
   assert.deepEqual(STUDIO_SIZES, [1, 0.72, 0.5]);
   assert.equal(STUDIO_COLORS.length, 8);
   assert.ok(STUDIO_COLORS.every((c) => /^#[0-9a-f]{6}$/.test(c.hex)));
+});
+
+// Contexto de canvas falso: grava o que seria pintado. Sem isto, o desenho só
+// seria verificável abrindo um navegador - e o defeito abaixo passou justamente
+// por depender de alguém olhar.
+function fakeContext() {
+  const fills = [];
+  let current = null;
+  return {
+    fills,
+    clearRect() {}, save() {}, restore() {},
+    beginPath() {}, closePath() {}, moveTo() {}, lineTo() {},
+    fill() { fills.push(current); },
+    stroke() {},
+    set fillStyle(value) { current = value; },
+    get fillStyle() { return current; },
+    strokeStyle: '', lineWidth: 0,
+  };
+}
+
+test('as faces de um cubo recebem tons diferentes', () => {
+  // O defeito que este teste tranca: a profundidade e a normal usavam o mesmo
+  // giro, e negar a profundidade virou o `z` da normal. A luz dava negativo em
+  // TODAS as faces, tudo caía no ambiente puro e o modelo virava uma mancha
+  // chapada - com a silhueta certa, então nada mais acusava.
+  const scene = emptyScene();
+  scene.stacks.push({ x: 3, z: 3, items: [{ shape: 'cube', size: 1, color: 1 }] });
+
+  const ctx = fakeContext();
+  paintScene(ctx, scene, { platform: false });
+
+  const tons = new Set(ctx.fills);
+  assert.ok(ctx.fills.length >= 3, `poucas faces desenhadas: ${ctx.fills.length}`);
+  assert.ok(tons.size >= 2, `todas as faces com o mesmo tom: ${[...tons].join(' ')}`);
+});
+
+test('a normal girada mantém o comprimento e aponta para quem olha', () => {
+  const camera = DEFAULT_CAMERA;
+  for (const normal of [[0, 1, 0], [1, 0, 0], [0, 0, 1], [0, -1, 0]]) {
+    const turned = rotateNormal(normal, camera);
+    assert.ok(Math.abs(Math.hypot(...turned) - 1) < 1e-9);
+  }
+  // O topo de um cubo, visto de cima, tem que estar do lado de quem olha.
+  const top = rotateNormal([0, 1, 0], camera);
+  assert.ok(top[2] > 0, 'a face de cima sumiu do lado visível');
 });

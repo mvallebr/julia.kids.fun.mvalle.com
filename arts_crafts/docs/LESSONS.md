@@ -855,13 +855,24 @@ raramente se sobrepõem: sem sobreposição, a ordem de desenho não muda nada.
 Quem acusou foi o **toque**: a peça escolhida era a de trás. Um erro de
 profundidade vale para o desenho e para o toque, e o toque é o que se mede.
 
-O conserto foi negar o valor e virar o teste de face de trás (`normal[2] >= 0`).
-Os dois andam juntos: um sinal de profundidade e o descarte de face usam a mesma
-convenção, e mudar um sem o outro mostra o interior da peça.
+Negar o valor consertou a ordem — e quebrou o sombreamento inteiro na mesma
+hora. O `z` que a profundidade usa é o MESMO `z` que a normal traz do giro, e a
+luz faz produto escalar com a normal. Negado o sinal, a luz deu negativo em
+todas as faces, tudo caiu no ambiente puro e o modelo virou uma mancha chapada
+de cor única — **com a silhueta certa**, então nada mais acusava. Só apareceu
+quando a criança olhou a tela de produção.
+
+O conserto final não é escolher um sinal, é parar de reaproveitar o mesmo
+número para dois significados. `viewSpace()` devolve o vetor no espaço da
+câmera, com `z` crescendo para perto; `rotate()` usa isso e nega para dar a
+profundidade de desenho; `rotateNormal()` usa o valor cru, porque normal vive
+no espaço da câmera e não tem "longe".
 
 **Regra.** Se existe uma profundidade, escreva no código qual sinal significa
 "longe" e teste com **duas peças que se sobrepõem**. Sem sobreposição, o
-algoritmo do pintor nunca é exercitado.
+algoritmo do pintor nunca é exercitado. E se um giro serve a posição e a normal
+ao mesmo tempo, desconfie: os dois querem convenções opostas, e um deles vai
+perder em silêncio.
 
 ## 42. Toque no plano do chão não serve para peça que tem altura
 
@@ -903,6 +914,10 @@ aparecia.
 **Regra.** Construtor de elemento com lista de chaves especiais trata `text`
 explicitamente, ou não aceita `text` (e aí quem chama usa `.textContent`). Meio
 caminho é o pior dos dois.
+
+O mesmo defeito apareceu duas vezes em formatos diferentes: a lição vale para
+QUALQUER campo que o construtor não conheça. Um campo desconhecido que vira
+atributo não é erro do navegador, então nada avisa.
 
 ## 45. Câmera de escala fixa perde a torre alta
 

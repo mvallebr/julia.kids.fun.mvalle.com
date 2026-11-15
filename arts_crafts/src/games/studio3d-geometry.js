@@ -254,9 +254,17 @@ export function clampPitch(pitch) {
   return Math.min(PITCH_MAX, Math.max(PITCH_MIN, pitch));
 }
 
-// Rotaciona um ponto do mundo para o espaço da câmera.
-//   depth cresce para LONGE do observador; o pintor desenha o maior primeiro.
-export function rotate(point, camera) {
+// Espaço da câmera, sem convenção nenhuma: `z` cresce para PERTO.
+//
+// Existe separado porque posição e normal querem coisas diferentes do mesmo
+// giro. A posição precisa de uma profundidade que cresça para LONGE (é o que o
+// pintor ordena); a normal precisa da direção no espaço da câmera, com o sinal
+// intacto, porque dela saem o descarte de face e a luz.
+//
+// Misturar as duas foi um defeito de verdade: ao negar a profundidade, o `z`
+// da normal virou de cabeça para baixo e TODAS as faces caíram no ambiente
+// puro. O modelo continuou com a silhueta certa e virou uma mancha chapada.
+function viewSpace(point, camera) {
   const { yaw, pitch } = camera;
   const cy = Math.cos(yaw); const sy = Math.sin(yaw);
   const cp = Math.cos(pitch); const sp = Math.sin(pitch);
@@ -265,14 +273,19 @@ export function rotate(point, camera) {
   const x1 = x * cy + z * sy;
   const z1 = -x * sy + z * cy;
   // Inclinação em torno de X: levanta o olhar para ver o topo.
-  const y2 = y * cp - z1 * sp;
-  // O sinal é NEGATIVO de propósito. Com a câmera em cima e à frente olhando
-  // para a origem, afastar-se é DIMINUIR (y*sp + z1*cp) - e a primeira versão
-  // devolvia esse valor direto, com o comentário dizendo o contrário. O pintor
-  // então desenhava o mais perto primeiro, por baixo do mais longe. Só não
-  // aparecia porque duas peças raramente se sobrepõem na grade.
-  const z2 = -(y * sp + z1 * cp);
-  return [x1, y2, z2];
+  return [x1, y * cp - z1 * sp, y * sp + z1 * cp];
+}
+
+// Posições: `depth` cresce para LONGE do observador, e o pintor desenha o
+// maior primeiro.
+export function rotate(point, camera) {
+  const [x, y, z] = viewSpace(point, camera);
+  return [x, y, -z];
+}
+
+// Normais: direção no espaço da câmera, `z` positivo para o lado de quem olha.
+export function rotateNormal(normal, camera) {
+  return viewSpace(normal, camera);
 }
 
 // O ponto de referência vertical não é o meio: a base precisa de mais espaço
@@ -479,13 +492,13 @@ export function paintScene(ctx, scene, options = {}) {
         object.y + y * object.size,
         object.z + z * object.size,
       ]);
-      const normal = rotate(part.normal, camera);
+      const normal = rotateNormal(part.normal, camera);
       // Descarte de face traseira: numa forma convexa e fechada, a face virada
-      // para longe da câmera nunca é vista. Como a profundidade é negativa, a
-      // face da frente é a que tem normal[2] NEGATIVO. Cortar aqui
+      // para longe da câmera nunca é vista. No espaço da câmera a face da
+      // frente é a que tem normal[2] POSITIVO. Cortar aqui
       // economiza metade dos polígonos e elimina o risco de a face de trás
       // vencer a de frente no empate de profundidade.
-      if (normal[2] >= 0) continue;
+      if (normal[2] <= 0) continue;
       const screen = worldPoints.map((point) => proj.project(point));
       const depth = screen.reduce((sum, point) => sum + point.depth, 0) / screen.length;
       const lit = normal[0] * LIGHT[0] + normal[1] * LIGHT[1] + normal[2] * LIGHT[2];
