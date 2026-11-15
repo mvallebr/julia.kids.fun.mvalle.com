@@ -19,6 +19,8 @@ import {
 } from './state.js';
 import { createSpinArt, paintRecord } from './games/spin-art.js';
 import { decodeRecord, resolveDabs } from './games/spin-art-geometry.js';
+import { createStudio3d } from './games/studio3d.js';
+import { paintScene, decodeScene, STUDIO_SIZE } from './games/studio3d-geometry.js';
 
 // As strings do jogo, por idioma. Ficam fora do dicionário geral porque são um
 // bloco só do jogo: traduzir o jogo é mexer num lugar, e não folhear o arquivo
@@ -26,6 +28,14 @@ import { decodeRecord, resolveDabs } from './games/spin-art-geometry.js';
 const SPIN_STRINGS = Object.fromEntries(
   LANGUAGES.map((language) => [language, Object.fromEntries(
     Object.keys(DICTIONARIES.pt).filter((key) => key.startsWith('spin.'))
+      .map((key) => [key, DICTIONARIES[language][key]]),
+  )]),
+);
+
+// Mesma regra para o Estúdio 3D: o prefixo `s3d.` delimita o bloco.
+const STUDIO_STRINGS = Object.fromEntries(
+  LANGUAGES.map((language) => [language, Object.fromEntries(
+    Object.keys(DICTIONARIES.pt).filter((key) => key.startsWith('s3d.'))
       .map((key) => [key, DICTIONARIES[language][key]]),
   )]),
 );
@@ -746,6 +756,10 @@ function openComingSoon(destination) {
     location.hash = '#/g/spin-art';
     return;
   }
+  if (destination === '3d-studio') {
+    location.hash = '#/g/studio-3d';
+    return;
+  }
 
   const close = () => { backdrop.remove(); document.removeEventListener('keydown', onKey); };
   const onKey = (event) => { if (event.key === 'Escape') close(); };
@@ -794,15 +808,23 @@ function renderGallery() {
 
   const grid = el('div', { class: 'gallery-grid' }, creations.map((creation) => {
     const canvas = el('canvas', { class: 'gallery-thumb', width: '320', height: '320', 'aria-hidden': 'true' });
-    const parsed = decodeRecord(creation.record);
-    if (parsed) {
-      paintRecord(canvas, resolveDabs(parsed).map((dab) => ({ ...dab, symmetry: creation.symmetry })), creation.paper);
+    // Duas receitas, um móvel. A criação 3D guarda a cena e é redesenhada com a
+    // MESMA função do palco; a de spin guarda os traços. Nada de imagem salva.
+    let caption;
+    if (creation.kind === 'studio3d') {
+      const scene = decodeScene(creation.record);
+      if (scene) paintScene(canvas.getContext('2d'), scene, { view: { w: 320, h: 320 }, fitModel: true });
+      caption = t('s3d.pieces', { count: creation.pieces ?? 0 });
+    } else {
+      const parsed = decodeRecord(creation.record);
+      if (parsed) {
+        paintRecord(canvas, resolveDabs(parsed).map((dab) => ({ ...dab, symmetry: creation.symmetry })), creation.paper);
+      }
+      caption = t('spin.dabs', { count: parsed?.dabs.length ?? 0 });
     }
     return el('figure', { class: 'gallery-item' }, [
       canvas,
-      el('figcaption', {}, [
-        el('span', { text: t('spin.dabs', { count: parsed?.dabs.length ?? 0 }) }),
-      ]),
+      el('figcaption', {}, [el('span', { text: caption })]),
     ]);
   }));
 
@@ -813,9 +835,13 @@ function renderGallery() {
     grid,
     el('div', { class: 'nav-row' }, [
       el('button', {
-        class: 'btn primary', type: 'button',
+        class: 'btn', type: 'button',
         onclick: () => { location.hash = '#/g/spin-art'; },
       }, [t('spin.heading')]),
+      el('button', {
+        class: 'btn primary', type: 'button',
+        onclick: () => { location.hash = '#/g/studio-3d'; },
+      }, [t('s3d.heading')]),
     ]),
   ];
 }
@@ -839,43 +865,77 @@ function currentRoute() {
 // ser destruído ANTES da próxima tela, senão o `requestAnimationFrame` continua
 // carimbando tinta num canvas que ninguém vê, e o som continua zunindo depois
 // de a criança sair.
-let spinArt = null;
+let activeGame = null;
 
 function closeGame() {
-  if (spinArt) {
-    spinArt.destroy();
-    spinArt = null;
+  if (activeGame) {
+    activeGame.destroy();
+    activeGame = null;
   }
 }
 
+// Um registro em vez de uma cadeia de `if (id === ...)`. A cadeia existia em
+// dois lugares (a tela e o monte) e cresceria a cada destino novo, com a chance
+// de os dois discordarem - um caso clássico de "a tela aparece e o jogo não".
+const GAMES = {
+  'spin-art': {
+    heading: 'spin.heading',
+    hint: 'spin.hint',
+    mount(mount) {
+      const game = createSpinArt({
+        container: mount,
+        lang: context.language,
+        soundOn: readSoundOn(),
+        strings: SPIN_STRINGS[context.language] || SPIN_STRINGS.pt,
+        onSoundToggle: (on) => writeSoundOn(on),
+        onSave: (record) => {
+          writeCreation({
+            id: `spin-${Date.now().toString(36)}`,
+            kind: 'spin',
+            record,
+            paper: game.getState().paper,
+            symmetry: game.getState().symmetry,
+          });
+        },
+      });
+      return game;
+    },
+  },
+  'studio-3d': {
+    heading: 's3d.heading',
+    hint: 's3d.hint',
+    mount(mount) {
+      return createStudio3d({
+        container: mount,
+        strings: STUDIO_STRINGS[context.language] || STUDIO_STRINGS.pt,
+        onSave: (record, meta) => {
+          writeCreation({
+            id: `s3d-${Date.now().toString(36)}`,
+            kind: 'studio3d',
+            record,
+            pieces: meta?.pieces ?? 0,
+          });
+        },
+      });
+    },
+  },
+};
+
 function renderGame(id) {
-  if (id !== 'spin-art') return renderGames();
+  const game = GAMES[id];
+  if (!game) return renderGames();
   const mount = el('div', { class: 'game-mount' });
-  const head = [
+  return [
     topbar(),
-    el('h1', { text: t('spin.heading') }),
-    el('p', { class: 'sub', text: t('spin.hint') }),
+    el('h1', { text: t(game.heading) }),
+    el('p', { class: 'sub', text: t(game.hint) }),
+    mount,
   ];
-  return [...head, mount];
 }
 
 function renderGameMounted(mount, id) {
-  if (id !== 'spin-art') return;
-  spinArt = createSpinArt({
-    container: mount,
-    lang: context.language,
-    soundOn: readSoundOn(),
-    strings: SPIN_STRINGS[context.language] || SPIN_STRINGS.pt,
-    onSoundToggle: (on) => writeSoundOn(on),
-    onSave: (record) => {
-      writeCreation({
-        id: `spin-${Date.now().toString(36)}`,
-        record,
-        paper: spinArt?.getState().paper,
-        symmetry: spinArt?.getState().symmetry,
-      });
-    },
-  });
+  if (!GAMES[id]) return;
+  activeGame = GAMES[id].mount(mount);
 }
 
 function rerender() {
@@ -913,7 +973,12 @@ globalThis.__artsCrafts = {
   tutorials: () => LIVE_TUTORIALS,
   regionsOf: (tutorialId) => { const item = tutorialById(TUTORIALS, tutorialId); return item ? regionsOf(item) : null; },
   setFilter(next) { Object.assign(filters, next); rerender(); },
-  spin: () => (spinArt ? spinArt.getState() : null),
+  spin: () => (activeGame?.getState ? activeGame.getState() : null),
+  // A cena inteira, e não só o resumo: um teste que olha pixels não distingue
+  // "caiu na célula ao lado" de "ficou baixa demais".
+  studio: () => (activeGame?.getScene
+    ? { ...activeGame.getState(), scene: activeGame.getScene() }
+    : null),
   goToStep(slug, step) { location.hash = `#/t/${slug}/${step}`; },
   QUICK_MINUTES,
 };
