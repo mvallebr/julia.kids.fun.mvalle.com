@@ -6,7 +6,7 @@ export const LANG_META = {
 
 export const TEXT = {
   pt: {
-    subtitle: '🌎 um atlas 3D cheio de surpresas', hint: 'Passe o mouse em um país para descobrir segredos!',
+    subtitle: '🌎 um atlas 3D cheio de surpresas', hint: 'Toque em um país para descobrir segredos!',
     home: '🏠 Início', spin: '🌍 Girar o mundo', stopSpin: '⏸ Parar o mundo', homeTitle: 'Voltar para a visão inicial', spinTitle: 'Girar o globo sozinho', menu: '🗺️ Menu', menuTitle: 'Voltar ao menu de aventuras', notebook: '📔 Caderno', notebookTitle: 'Abrir o caderno de stickers e badges',
     sheet: '✨ ficha do país', capital: 'Capital', population: 'População', size: 'Tamanho', region: 'Região',
     curiosities: '🎈 Curiosidades', places: '📸 Lugares para conhecer', speak: '🔊 Ouvir em voz alta', stop: '⏹ Parar',
@@ -20,7 +20,7 @@ export const TEXT = {
     guideIntro: 'Oi! Esse lugar incrível se chama {country}!',
   },
   en: {
-    subtitle: '🌎 a 3D atlas full of surprises', hint: 'Hover over a country to discover secrets!',
+    subtitle: '🌎 a 3D atlas full of surprises', hint: 'Tap a country to discover secrets!',
     home: '🏠 Home', spin: '🌍 Spin the world', stopSpin: '⏸ Stop spinning', homeTitle: 'Return to the starting view', spinTitle: 'Spin the globe automatically', menu: '🗺️ Menu', menuTitle: 'Back to the adventures menu', notebook: '📔 Notebook', notebookTitle: 'Open the stickers and badges notebook',
     sheet: '✨ country card', capital: 'Capital', population: 'Population', size: 'Size', region: 'Region',
     curiosities: '🎈 Fun facts', places: '📸 Places to visit', speak: '🔊 Listen out loud', stop: '⏹ Stop',
@@ -34,7 +34,7 @@ export const TEXT = {
     guideIntro: "Hi! This is the country of {country}!",
   },
   es: {
-    subtitle: '🌎 un atlas 3D lleno de sorpresas', hint: '¡Pasa el mouse por un país y descubre secretos!',
+    subtitle: '🌎 un atlas 3D lleno de sorpresas', hint: '¡Toca un país para descubrir secretos!',
     home: '🏠 Inicio', spin: '🌍 Girar el mundo', stopSpin: '⏸ Parar el mundo', homeTitle: 'Volver a la vista inicial', spinTitle: 'Girar el globo automáticamente', menu: '🗺️ Menú', menuTitle: 'Volver al menú de aventuras', notebook: '📔 Cuaderno', notebookTitle: 'Abrir el cuaderno de stickers y badges',
     sheet: '✨ ficha del país', capital: 'Capital', population: 'Población', size: 'Tamaño', region: 'Región',
     curiosities: '🎈 Curiosidades', places: '📸 Lugares para conocer', speak: '🔊 Escuchar en voz alta', stop: '⏹ Parar',

@@ -154,7 +154,16 @@
   #globe.over-country canvas { cursor: pointer; }
   /* pino clicável de Malta (país de ~24 km = 3 px no globo; o pino dá alvo) */
   .malta-pin {
-    position: absolute; transform: translate(-50%, -100%);
+    position: absolute;
+    /* O `translate` separado, e não o `transform`: o globe.gl escreve um
+       `transform` inline na posição do elemento, e um `transform` do CSS
+       seria apagado por ele. O pino ficava com o canto no ponto projetado,
+       meio palmo fora do lugar.
+       E `pointer-events: auto` porque o contêiner do globe.gl é
+       `pointer-events: none` e o pino herdava isso: o botão que existe
+       justamente para Malta ser clicável não recebia clique nenhum. */
+    translate: -50% -100%;
+    pointer-events: auto;
     padding: 4px 10px; border: 2px solid rgba(245, 197, 66, .9); border-radius: 999px;
     background: rgba(28, 26, 62, .92); color: #fff6dd;
     font: 700 13px 'Fredoka', 'Trebuchet MS', sans-serif; line-height: 1.2;
@@ -818,7 +827,7 @@
   </aside>
 </div>
 
-<script src="data/earth-data.js?v=20260924a"></script>
-<script src="lib/app.bundle.js?v=20260924b"></script>
+<script src="data/earth-data.js?v=002384cb5253"></script>
+<script src="lib/app.bundle.js?v=f3840f926b2f"></script>
 </body>
 </html>

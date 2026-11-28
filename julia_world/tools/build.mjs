@@ -1,6 +1,7 @@
 // Gera data/earth-data.js (dados embutidos: geometria enxuta + metadados + curiosidades PT-BR)
 // Fonte: Natural Earth 110m (data/world.geojson) + dr5hn countries (data/countries.json) + tools/funfacts.json
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { normalizeWinding, verifyIslandMeshes } from './geometry-guard.mjs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -167,6 +168,14 @@ for (const f of NE.features) {
     if (!country) unmatched.push(`${p.name} (iso3=${p.iso3})`);
   } else curatedCount++;
 
+  // A orientação do anel externo é parte do formato, não um detalhe: um anel
+  // anti-horário faz o d3-geo ler a ilha como "a esfera menos a ilha", e a
+  // malha do país passa a cobrir o globo inteiro (ver tools/geometry-guard.mjs).
+  const winding = normalizeWinding(f.geometry);
+  for (const note of winding.corrected) {
+    console.log(`geometria corrigida - ${p.name}: ${note}`);
+  }
+
   features.push({
     type: 'Feature',
     id: iso3 || norm(p.name),
@@ -186,10 +195,24 @@ for (const f of NE.features) {
       g: generic,
       l: placesForCountry,
     },
-    geometry: f.geometry,
+    geometry: winding.geometry,
   });
 
 }
+// A verificação roda no build, não depois. Um atlas que responde "Malta" a
+// qualquer clique só aparece no navegador - e é exatamente o tipo de defeito
+// que precisa travar o build, não uma nota na documentação.
+const check = await verifyIslandMeshes(features, root);
+if (check.skipped) {
+  console.log(`atenção: verificação de malha pulada (${check.reason})`);
+} else if (check.problems.length) {
+  console.error(`\n${check.problems.length} ilha(s) com a malha fora do país:`);
+  for (const problem of check.problems) console.error(` - ${problem}`);
+  process.exit(1);
+} else {
+  console.log(`malhas verificadas: ${features.length} países dentro das próprias fronteiras`);
+}
+
 const out = {
   name: 'mundo',
   built: new Date().toISOString().slice(0, 10),
