@@ -407,6 +407,18 @@ const mk = () => Globe()(globeEl)
     el.className = 'malta-pin';
     el.textContent = '🇲🇹 Malta';
     el.title = f.properties.n;
+    // O pino é um botão DENTRO do container do globe.gl, e o globe.gl escuta
+    // `pointerup` nesse container para disparar o clique do país. Ele faz isso
+    // dentro de um `requestAnimationFrame` — ou seja, DEPOIS do `click` do
+    // navegador. O resultado era: o pino abria a ficha de Malta, e um quadro
+    // depois o globo sobrescrevia com o país que estava por baixo do pino
+    // (a Itália, quase sempre).
+    //
+    // Parar a propagação no `pointerdown`/`pointerup` resolve: o globe.gl nem
+    // chega a marcar que o dedo baixou, e nunca agenda o clique dele. O
+    // `stopPropagation` só no `click` chegava tarde demais.
+    el.addEventListener('pointerdown', (event) => { event.stopPropagation(); });
+    el.addEventListener('pointerup', (event) => { event.stopPropagation(); });
     el.addEventListener('click', (event) => {
       event.stopPropagation();
       stopSpin();
