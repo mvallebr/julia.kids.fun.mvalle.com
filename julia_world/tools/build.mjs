@@ -1,6 +1,7 @@
 // Gera data/earth-data.js (dados embutidos: geometria enxuta + metadados + curiosidades PT-BR)
 // Fonte: Natural Earth 110m (data/world.geojson) + dr5hn countries (data/countries.json) + tools/funfacts.json
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { normalizeWinding, validateStructure, verifyIslandMeshes } from './geometry-guard.mjs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -233,9 +234,17 @@ if (check.problems.length) {
   console.log(`geometria verificada: ${islands} ilha(s) de ${features.length} país(es) ${forte}`);
 }
 
+// O `built` é o ID do CONTEÚDO, e não a data do build.
+//
+// A data mudava todo dia, mesmo sem um país ter mudado: o arquivo de dados
+// deixava de bater com o que estava commitado, o CI (e qualquer `git diff`
+// depois de um build) acusava uma mudança que não existia, e o `?v=` virava
+// cache miss diário. Ninguém lia esse campo — o grep só encontrava a escrita.
+const built = createHash('sha256').update(JSON.stringify(features)).digest('hex').slice(0, 12);
+
 const out = {
   name: 'mundo',
-  built: new Date().toISOString().slice(0, 10),
+  built,
   features,
 };
 

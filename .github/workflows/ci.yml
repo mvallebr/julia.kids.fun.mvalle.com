@@ -27,3 +27,33 @@ jobs:
       - name: Build must match the committed bundle
         working-directory: rpg_welling
         run: git diff --exit-code -- lib/bundle.js
+
+  # O atlas tem a mesma exigência do RPG: o bundle e o dado são servidos
+  # commitados, sem build no servidor. E é aqui que vive a GUARDA da geometria
+  # — a que impede o atlas de voltar a responder "Malta" a qualquer clique. Sem
+  # isto no CI, a guarda só roda quando alguém builda na mão.
+  atlas:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.19.4'
+          cache: npm
+          cache-dependency-path: julia_world/package-lock.json
+      - name: Install dependencies
+        working-directory: julia_world
+        run: npm ci
+      - name: Test
+        working-directory: julia_world
+        run: npm test
+      # O build roda a guarda: se uma ilha sair da própria fronteira (a
+      # assinatura do defeito do Malta), o build falha aqui.
+      - name: Build (with the geometry guard)
+        working-directory: julia_world
+        run: npm run build
+      - name: Build must match the committed artifacts
+        working-directory: julia_world
+        run: git diff --exit-code -- lib/app.bundle.js data/earth-data.js index.html
