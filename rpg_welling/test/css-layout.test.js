@@ -106,19 +106,21 @@ test('o caderno desconta as duas áreas seguras', () => {
 });
 
 test('os overlays de tela cheia não perdem o topo quando transbordam', () => {
-  const css = blocoDe('.rpg-story, .rpg-select, .rpg-ending');
+  // Cada seletor recebe a MESMA regra; checar só a história deixava seleção e
+  // final livres para regredir sem o teste perceber.
+  const css = declaracoesDe('.rpg-story, .rpg-select, .rpg-ending');
   assert.match(css, /justify-content:\s*flex-start/, 'centralizar num contêiner rolável esconde o topo');
-  // E a centralização quando o conteúdo cabe vem das margens automáticas.
-  assert.match(
-    html,
-    /\.rpg-story > :first-child[^}]*margin-top:\s*auto/,
-    'o primeiro filho do overlay precisa de margin-top: auto para centralizar quando cabe',
-  );
-  // E o último precisa do outro lado: com só o primeiro, o grupo fica colado
-  // no topo em vez de no meio, quando cabe.
-  assert.match(
-    html,
-    /\.rpg-story > :last-child[^}]*margin-bottom:\s*auto/,
-    'o último filho do overlay precisa de margin-bottom: auto para centralizar quando cabe',
-  );
+  for (const overlay of ['.rpg-story', '.rpg-select', '.rpg-ending']) {
+    const escaped = overlay.replace('.', '\\.');
+    assert.match(
+      html,
+      new RegExp(`${escaped} > :first-child[^}]*margin-top:\\s*auto`),
+      `${overlay}: o primeiro filho precisa de margin-top: auto`,
+    );
+    assert.match(
+      html,
+      new RegExp(`${escaped} > :last-child[^}]*margin-bottom:\\s*auto`),
+      `${overlay}: o último filho precisa de margin-bottom: auto`,
+    );
+  }
 });

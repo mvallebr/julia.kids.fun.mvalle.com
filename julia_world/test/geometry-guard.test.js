@@ -27,24 +27,23 @@ const EARTH = JSON.parse(
     .replace(/;\s*$/, ''),
 );
 
-test('toda ilha tem anel externo no sentido horário', () => {
-  // A convenção do conjunto de dados: anel externo horário, buraco na
-  // direção contrária. Um anel externo anti-horário é lido pelo d3-geo como
-  // "a esfera menos a ilha".
+test('toda ilha externa é lida pelo d3-geo como o país', () => {
+  // O d3-geo é quem triangula o país: área pequena = o país; área perto de
+  // 4π = "a esfera menos a ilha". Shoelace plano não serve aqui, porque em
+  // anéis que cruzam o antimeridiano ele pode dar o sentido contrário.
   for (const feature of EARTH.features) {
     const islands = feature.geometry.type === 'MultiPolygon'
       ? feature.geometry.coordinates
       : [feature.geometry.coordinates];
     islands.forEach((island, index) => {
-      const outer = ringShoelace(island[0]);
       assert.ok(
-        outer < 0,
-        `${feature.properties.i} (${feature.properties.n}) ilha ${index}: anel externo anti-horário (${outer})`,
+        !isComplement(ringArea(island[0])),
+        `${feature.properties.i} (${feature.properties.n}) ilha ${index}: o anel externo é lido como o complemento`,
       );
       island.slice(1).forEach((hole, holeIndex) => {
         assert.ok(
-          ringShoelace(hole) > 0,
-          `${feature.properties.i} ilha ${index} buraco ${holeIndex}: buraco no sentido do anel externo`,
+          isComplement(ringArea(hole)),
+          `${feature.properties.i} ilha ${index} buraco ${holeIndex}: o buraco não é lido como complemento`,
         );
       });
     });
@@ -128,6 +127,47 @@ test('normalizeWinding conserta o anel anti-horário e mexe no resto', () => {
   const ring = geometry.coordinates[0];
   assert.deepEqual(ring[0], ring[ring.length - 1]);
   assert.equal(ring.length, antiHorario.length);
+});
+test('a normalização corrige exterior e buraco em qualquer combinação e preserva o buraco', async () => {
+  // Quatro combinações independentes: o exterior e o buraco podem chegar cada
+  // um em qualquer sentido. O d3 precisa ler o exterior como o país (área
+  // pequena) e o buraco como o complemento (área perto de 4π).
+  const exterior = [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]];
+  const buraco = [[2, 2], [8, 2], [8, 8], [2, 8], [2, 2]];
+  const pointInRing = ([x, y], ring) => {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+      const [xi, yi] = ring[i];
+      const [xj, yj] = ring[j];
+      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  };
+  const triangulate = (await import('../node_modules/three-conic-polygon-geometry/src/geoPolygonTriangulate.js')).default;
+
+  for (const virarExterior of [false, true]) {
+    for (const virarBuraco of [false, true]) {
+      const outer = virarExterior ? [...exterior].reverse() : exterior;
+      const hole = virarBuraco ? [...buraco].reverse() : buraco;
+      const source = {
+        properties: { i: 'ZZ', n: 'Teste com buraco' },
+        geometry: { type: 'Polygon', coordinates: [outer, hole] },
+      };
+      const { geometry } = normalizeWinding(source.geometry);
+      assert.ok(!isComplement(ringArea(geometry.coordinates[0])), 'exterior ainda é lido como complemento');
+      assert.ok(isComplement(ringArea(geometry.coordinates[1])), 'buraco ainda é lido como país');
+      assert.deepEqual(validateStructure({ ...source, geometry }), []);
+
+      const mesh = triangulate(geometry.coordinates, { resolution: 5 }).triangles;
+      for (let i = 0; i < mesh.indices.length; i += 3) {
+        const a = mesh.points[mesh.indices[i]];
+        const b = mesh.points[mesh.indices[i + 1]];
+        const c = mesh.points[mesh.indices[i + 2]];
+        const center = [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3];
+        assert.equal(pointInRing(center, geometry.coordinates[1]), false, 'a malha preencheu o buraco');
+      }
+    }
+  }
 });
 
 test('normalizeWinding não anuncia correção que não fez', () => {

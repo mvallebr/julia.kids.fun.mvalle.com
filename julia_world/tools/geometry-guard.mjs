@@ -1,33 +1,18 @@
 // Guarda da geometria dos países.
-//
-// Existe por causa de um defeito que só se vê no navegador: Malta tinha duas
-// ilhas com a ORIENTAÇÃO CONTRÁRIA à de todas as outras 176. O efeito era
-// absurdo - clicar em qualquer país do globo abria a ficha de Malta.
-//
-// Por que a orientação importa tanto:
-//
-// 1. A malha de um país é triângulada por `three-conic-polygon-geometry`, que
-//    pede os limites do anel ao d3-geo.
-// 2. No `d3-geo`, `geoBounds` termina com `if (areaRingSum < 0)` e, nesse
-//    caso, devolve os limites do MUNDO INTEIRO.
-// 3. Com os limites errados, a biblioteca não aplica a regra "polígono
-//    pequeno não ganha pontos internos" e espalha a grade em espiral pelo globo
-//    inteiro.
-// 4. Os triângulos do miolo não passam pelo teste de ponto dentro do polígono
-//    (esse teste só roda nos triângulos da borda), então a malha de Malta
-//    passou a cobrir o globo todo.
-// 5. O raycast do globe.gl acerta essa malha fantasma em qualquer toque do
-//    mouse - e devolve Malta.
-//
-// A regra do conjunto de dados é: anel externo no sentido HORÁRIO (shoelace
-// negativo) e buraco no sentido contrário. A normalização abaixo CORRIGE o que
-// está errado, e a validação estrutural REPROVA o que não dá para corrigir
-// (NaN, anel aberto, anel curto, geometria estranha).
-//
-// Uma ressalva honesta: como a normalização roda antes, um anel anti-horário
-// na FONTE é corrigido em silêncio e o build passa. O que o build reprova é o
-// resíduo: o que a normalização não conseguiu corrigir, e a malha que ainda
-// sai da ilha.
+
+// O defeito original: Malta tinha duas ilhas cujo anel, lido pelo d3-geo,
+// significava "a esfera menos a ilha". A triangulação então espalhava pontos
+// por todo o globo, e o raycast abria a ficha de Malta para qualquer clique.
+
+// A área de `d3-geo` é a convenção da normalização, da validação e da guarda:
+// área pequena = o país; área perto de 4π = o complemento. O shoelace plano
+// não serve para essa decisão em anéis que cruzam o antimeridiano.
+
+// A normalização corrige o que dá para corrigir. A validação estrutural reprova
+// o que não dá (NaN, anel aberto, anel curto, geometria estranha), e a
+// verificação mede os limites e a malha que a biblioteca de fato produziu.
+// A orientação da fonte pode ser corrigida; o artefato publicado não pode
+// ficar errado.
 
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
@@ -52,18 +37,6 @@ export function sphericalDistance(a, b) {
   return 2 * Math.asin(Math.min(1, Math.sqrt(h))) * (180 / Math.PI);
 }
 
-/**
- * A ilha cruza o antimeridiano?
- *
- * Nesse caso o d3-geo devolve os limites do MUNDO — tanto para um anel
- * legítimo quanto para um anel virado. A checagem de limites não distingue os
- * dois casos, e uma ilha legítima no antimeridiano seria reprovada por engano.
- * A ORIENTAÇÃO continua sendo conferida em separado, pela validação
- * estrutural, que é exata e não depende do d3-geo.
- */
-function crossesAntimeridian(own) {
-  return own.lng[0] < -170 && own.lng[1] > 170;
-}
 
 /**
  * A área que o d3-geo devolve para um anel lido como polígono.
@@ -124,8 +97,9 @@ function islandsOf(geometry) {
 }
 
 /**
- * Garante a orientação do conjunto de dados: anel externo horário, buraco
- * anti-horário. Devolve a geometria nova e a lista do que foi corrigido.
+ * Garante que o d3-geo lê o anel externo como o país (área pequena) e cada
+ * buraco como o complemento (área perto de 4π). Devolve a geometria nova e a
+ * lista do que foi corrigido.
  */
 export function normalizeWinding(geometry) {
   if (!isPolygon(geometry)) return { geometry, corrected: [] };
