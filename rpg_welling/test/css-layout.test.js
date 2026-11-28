@@ -42,7 +42,7 @@ test('todo painel rolável tem o seu próprio touch-action', () => {
   // `overflow-y: auto` dentro de um corpo sem toque NÃO rola no toque, e
   // tudo abaixo da dobra (as opções de resposta do quiz, os botões do
   // minijogo) fica inalcançável. Cada contêiner rolável precisa do seu.
-  const rolavel = ['.rpg-panel', '.backdrop', '.rpg-story, .rpg-select, .rpg-ending', '#journal'];
+  const rolavel = ['.rpg-panel', '.backdrop', '.rpg-story, .rpg-select, .rpg-ending', '#journal', '#dialog'];
   for (const seletor of rolavel) {
     const css = blocoDe(seletor);
     assert.match(css, /touch-action:\s*pan-y/, `${seletor} precisa de touch-action: pan-y`);
