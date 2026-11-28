@@ -95,7 +95,9 @@
       width: min(300px, calc(100vw - 20px)); padding: 14px 16px;
       /* O caderno cresce com a lista de peças e de quests: sem teto, ele
          descia por cima da tela e o rodapé sumia. */
-      max-height: calc(100vh - 76px - env(safe-area-inset-top)); overflow-y: auto;
+      max-height: calc(100vh - 76px - env(safe-area-inset-top));
+      max-height: calc(100dvh - 76px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+      overflow-y: auto;
       touch-action: pan-y; overscroll-behavior: contain;
       background: rgba(24, 19, 50, .94); border: 2px solid rgba(245, 197, 66, .55);
       border-radius: 18px; box-shadow: 0 14px 34px rgba(0,0,0,.45);
@@ -105,7 +107,9 @@
     #journalPieces, #journalSecondary { margin: 0; padding: 0 0 0 4px; list-style: none; font-size: 13.5px; display: grid; gap: 5px; color: #fff; }
     #journalSecondary { margin-top: 8px; color: #d9c9ff; }
     #journalClose {
-      position: absolute; top: 8px; right: 8px; width: 44px; height: 44px;
+      /* Grudado: o caderno virou um contêiner rolável, e um `absolute` rola
+         para fora de vista junto com o conteúdo. */
+      position: sticky; top: 8px; float: right; margin: 8px 8px 0 0; width: 44px; height: 44px;
       min-width: 44px; min-height: 44px;
       border: 0; border-radius: 50%; background: rgba(255,255,255,.14); color: #fff; cursor: pointer;
     }
@@ -177,7 +181,7 @@
     /* overlays: história, personagem, final */
     .rpg-story, .rpg-select, .rpg-ending {
       position: absolute; inset: 0; z-index: 60;
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
       gap: 16px; padding: 20px; text-align: center; overflow-y: auto;
       /* Mesma razão dos painéis: o `touch-action: none` do corpo impede o
          arrasto do dedo, e um texto de capítulo longo punha o botão
@@ -185,6 +189,20 @@
       touch-action: pan-y; overscroll-behavior: contain;
       background: radial-gradient(1000px 700px at 50% -10%, rgba(122, 78, 207, .5), transparent 60%), rgba(10, 7, 26, .96);
     }
+    /* Centralizado quando o conteúdo CABE, encostado no topo quando não cabe.
+       Com `justify-content: center` num contêiner rolável, o excesso do topo
+       some: o começo do capítulo (a arte e o título) ficava inalcançável.
+       A margem automática das pontas faz as duas coisas: com folga, o grupo
+       fica no meio; sem folga, as margens viram zero e o grupo começa no
+       topo, onde a rolagem alcança. */
+    .rpg-story > :first-child, .rpg-select > :first-child, .rpg-ending > :first-child { margin-top: auto; }
+    .rpg-story > :last-child, .rpg-select > :last-child, .rpg-ending > :last-child { margin-bottom: auto; }
+    /* Sem isto, um texto de capítulo longo é ESPREMIDO para caber, em vez de
+       transbordar: em coluna flex, o item encolhe (flex-shrink: 1) até caber no
+       contêiner, e o texto sai da caixa dele por cima do conteúdo seguinte.
+       Com `flex-shrink: 0` o conteúdo mantém a altura natural e o overlay
+       ROLA — que é o que o `overflow-y: auto` existe para fazer. */
+    .rpg-story > *, .rpg-select > *, .rpg-ending > * { flex-shrink: 0; }
     .rpg-story-art {
       width: min(880px, 92vw); aspect-ratio: 16 / 9; object-fit: cover;
       border-radius: 20px; border: 2px solid rgba(245, 197, 66, .5); box-shadow: 0 18px 50px rgba(0,0,0,.5);
@@ -253,6 +271,13 @@
     .backdrop {
       position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center;
       padding: 16px; background: rgba(10, 6, 28, .7); backdrop-filter: blur(4px);
+      /* O backdrop é o rolador, e não o painel. Em flex centralizado, um
+         item mais alto que o contêiner perde o topo: o excesso do início do
+         bloco não é rolável, e o começo do capítulo ficava inalcançável.
+         Com o backdrop rolando e o painel com `margin: auto`, o painel é
+         centrado quando TEM espaço e encostado no topo quando não tem. */
+      overflow-y: auto;
+      touch-action: pan-y; overscroll-behavior: contain;
     }
     .backdrop.hidden { display: none; }
     .rpg-panel {
@@ -262,7 +287,14 @@
       /* Nenhum painel pode ser mais alto que a tela: o backdrop é um flex
          centralizado, e um painel mais alto que a viewport fica com o topo
          ACIMA da tela e o rodapé ABAIXO — e as duas pontas somem. */
-      max-height: 88vh; overflow-y: auto;
+      /* `dvh` é a altura REAL da viewport no celular (sem a barra de URL);
+         `vh` é a altura grande, com a barra escondida. Usar só `vh` deixava
+         o painel mais alto do que a tela que se vê. O `vh` primeiro é o
+         fallback para navegador antigo. */
+      max-height: 88vh; max-height: 88dvh;
+      overflow-y: auto;
+      /* Centralizado quando há espaço, encostado no topo quando não há. */
+      margin: auto;
       /* O corpo inteiro tem `touch-action: none`, para o dedo não roubar o
          arrasto do mundo 3D. Mas isso alcança os MODAIS: um painel com
          `overflow-y: auto` dentro de um corpo sem toque não rola no toque, e
@@ -274,7 +306,6 @@
          impede que a rolagem do painel continue no mundo atrás dele. */
       touch-action: pan-y; overscroll-behavior: contain;
     }
-    #wordsList { touch-action: pan-y; overscroll-behavior: contain; }
     .rpg-panel h2 { margin: 0 0 8px; color: #1f2c66; font-family: 'Fredoka', sans-serif; font-size: 22px; }
     .rpg-panel p { margin: 0; color: #5a678d; font-size: 14px; line-height: 1.5; }
     .rpg-panel .rpg-panel-buttons { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
@@ -295,7 +326,7 @@
     }
     .rpg-panel .rpg-close:hover { background: #ffd166; }
     .rpg-credits-panel {
-      max-width: 520px; max-height: 80vh; overflow-y: auto; text-align: left;
+      max-width: 520px; max-height: 80vh; max-height: 80dvh; overflow-y: auto; text-align: left;
       background: linear-gradient(180deg, #2a2453, #1c1a3e); color: #e9e4ff;
       border: 2px solid rgba(245, 197, 66, .55);
     }

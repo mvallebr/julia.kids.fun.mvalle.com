@@ -8,9 +8,9 @@
   },
   "scripts": {
     "fetch:fonts": "node tools/fetch-fonts.mjs",
-    "build:data": "node tools/build.mjs",
-    "build:app": "esbuild src/app.js --bundle --minify --outfile=lib/app.bundle.js",
-    "build": "npm run build:data && npm run build:app && npm run stamp",
+    "build:data": "node tools/build.mjs && node tools/stamp-version.mjs",
+    "build:app": "esbuild src/app.js --bundle --minify --outfile=lib/app.bundle.js && node tools/stamp-version.mjs",
+    "build": "npm run build:data && npm run build:app",
     "test": "node --test",
     "stamp": "node tools/stamp-version.mjs"
   },
@@ -22,5 +22,8 @@
     "globe.gl": "^2.46.2",
     "three": "^0.185.1"
   },
-  "type": "module"
+  "type": "module",
+  "devDependencies": {
+    "d3-geo": "^3.1.1"
+  }
 }

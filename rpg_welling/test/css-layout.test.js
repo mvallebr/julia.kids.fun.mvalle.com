@@ -1,0 +1,82 @@
+// Testes do CSS do RPG.
+//
+// Até aqui, o CSS do index.html não tinha NENHUM teste: apagar o
+// `touch-action: pan-y` de um painel deixava os 400+ testes do projeto
+// verdes, e o defeito só voltava no celular. Estes testes são estáticos — leem
+// o index.html e conferem a INTENÇÃO declarada, sem navegador.
+//
+// A checagem de layout de verdade (o arrasto de toque rolando o painel) é
+// manual por agora: o projeto não tem Playwright, e `page.touchscreen` é API
+// dele. O passo a passo está no ROADMAP.md, item 8. Quando houver um
+// navegador no CI, este arquivo é o lugar para subir a checagem de layout.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const html = readFileSync(join(root, 'index.html'), 'utf8');
+
+// O bloco de CSS de um seletor, com o conteúdo entre as chaves.
+//
+// O seletor precisa estar no COMEÇO da linha: sem isso, `body` casava com
+// `html, body { height: 100% }` e o teste lia a regra errada.
+const blocoDe = (seletor) => {
+  const match = html.match(new RegExp(`(?:^|\\n)\\s*${seletor.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`));
+  assert.ok(match, `não achei o bloco "${seletor}" no index.html`);
+  return match[1];
+};
+
+test('o corpo bloqueia o toque - é o que protege o arrasto do mundo 3D', () => {
+  // Se essa regra cair, o dedo passa a girar o mundo ao arrastar um painel, e
+  // o jogo fica injogável de um jeito diferente. O teste registra que a regra
+  // EXISTE de propósito, e o motivo está no comentário do CSS.
+  const body = blocoDe('body');
+  assert.match(body, /touch-action:\s*none/);
+});
+
+test('todo painel rolável tem o seu próprio touch-action', () => {
+  // O `touch-action: none` do corpo alcança os modais: um painel com
+  // `overflow-y: auto` dentro de um corpo sem toque NÃO rola no toque, e
+  // tudo abaixo da dobra (as opções de resposta do quiz, os botões do
+  // minijogo) fica inalcançável. Cada contêiner rolável precisa do seu.
+  const rolavel = ['.rpg-panel', '.backdrop', '.rpg-story, .rpg-select, .rpg-ending', '#journal'];
+  for (const seletor of rolavel) {
+    const css = blocoDe(seletor);
+    assert.match(css, /touch-action:\s*pan-y/, `${seletor} precisa de touch-action: pan-y`);
+    assert.match(css, /overscroll-behavior:\s*contain/, `${seletor} precisa de overscroll-behavior: contain`);
+  }
+});
+
+test('todo painel rolável tem teto de altura', () => {
+  // O backdrop é um flex centralizado: um painel mais alto que a tela perde o
+  // topo E rodapé, porque o excesso do início do bloco não é rolável. O teto
+  // evita isso, e o `dvh` evita que o teto seja calculado sobre a altura
+  // grande da viewport (com a barra de URL escondida).
+  for (const seletor of ['.rpg-panel', '#journal']) {
+    const css = blocoDe(seletor);
+    assert.match(css, /max-height:/, `${seletor} precisa de max-height`);
+    assert.match(css, /dvh/, `${seletor} precisa de dvh (a altura real da viewport no celular)`);
+  }
+  const backdrop = blocoDe('.backdrop');
+  assert.match(backdrop, /overflow-y:\s*auto/, 'o backdrop precisa ser o rolador');
+});
+
+test('o caderno desconta as duas áreas seguras', () => {
+  const css = blocoDe('#journal');
+  assert.match(css, /env\(safe-area-inset-top\)/);
+  assert.match(css, /env\(safe-area-inset-bottom\)/);
+});
+
+test('os overlays de tela cheia não perdem o topo quando transbordam', () => {
+  const css = blocoDe('.rpg-story, .rpg-select, .rpg-ending');
+  assert.match(css, /justify-content:\s*flex-start/, 'centralizar num contêiner rolável esconde o topo');
+  // E a centralização quando o conteúdo cabe vem das margens automáticas.
+  assert.match(
+    html,
+    /\.rpg-story > :first-child[^}]*margin-top:\s*auto/,
+    'o primeiro filho do overlay precisa de margin-top: auto para centralizar quando cabe',
+  );
+});

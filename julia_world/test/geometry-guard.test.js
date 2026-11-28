@@ -15,7 +15,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
-  ringShoelace, normalizeWinding, verifyIslandMeshes,
+  ringShoelace, normalizeWinding, validateStructure, verifyIslandMeshes,
 } from '../tools/geometry-guard.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -49,14 +49,50 @@ test('toda ilha tem anel externo no sentido horário', () => {
   }
 });
 
-test('a malha de cada ilha fica dentro da própria ilha', () => {
+test('a malha de cada ilha fica dentro da própria ilha', async () => {
   // A medição, e não a regra. Se um dia entrar uma ilha com a orientação
   // errada - de uma fonte nova, de uma simplifier nova - o teste falha em vez
   // de publicar um atlas que responde "Malta" a qualquer clique.
-  return verifyIslandMeshes(EARTH.features, root).then((result) => {
-    if (result.skipped) return; // sem a biblioteca não há o que medir
-    assert.deepEqual(result.problems, [], `ilhas com a malha fora do país:\n${result.problems.join('\n')}`);
-  });
+  const result = await verifyIslandMeshes(EARTH.features, root);
+  assert.deepEqual(result.problems, [], `ilhas com a malha fora do país:\n${result.problems.join('\n')}`);
+});
+
+test('a guarda PEGA o defeito: os dados crus de Malta', async () => {
+  // O teste acima diz que o dado de HOJE está bom. Este diz que a guarda
+  // sabe dizer que o dado está RUIM — senão ela passa em cima de qualquer
+  // coisa, e o "teste passa" não quer dizer nada.
+  const raw = JSON.parse(readFileSync(join(root, 'data/world.geojson'), 'utf8'));
+  const mlt = raw.features.find((f) => f.properties.iso_a3 === 'MLT');
+  const feature = { properties: { i: 'MLT', n: 'Malta' }, geometry: mlt.geometry };
+
+  const result = await verifyIslandMeshes([feature], root);
+  assert.ok(result.problems.length > 0, 'a guarda passou em cima da Malta crua');
+  assert.match(result.problems.join('\n'), /MLT/);
+  // A mensagem tem que dizer o que aconteceu, não só que algo aconteceu.
+  assert.match(result.problems.join('\n'), /esfera menos a ilha|malha sai da ilha/);
+});
+
+test('a guarda reprova geometria que a normalização não conserta', () => {
+  const base = { properties: { i: 'XX', n: 'Teste' } };
+  const casos = [
+    ['anel aberto', { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0.5]]] }],
+    ['coordenada NaN', { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, NaN], [0, 0]]] }],
+    ['anel de três pontos', { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1]]] }],
+    ['anel de área zero', { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 0], [0, 0]]] }],
+    ['geometria de outro tipo', { type: 'GeometryCollection', geometries: [] }],
+  ];
+  for (const [nome, geometry] of casos) {
+    const problems = validateStructure({ ...base, geometry });
+    assert.ok(problems.length > 0, `a guarda aceitou: ${nome}`);
+  }
+});
+
+test('a validação estrutural aceita o que é válido', () => {
+  const valido = {
+    properties: { i: 'XX', n: 'Teste' },
+    geometry: { type: 'Polygon', coordinates: [[[0, 0], [0, 1], [1, 1], [1, 0], [0, 0]]] },
+  };
+  assert.deepEqual(validateStructure(valido), []);
 });
 
 test('normalizeWinding conserta o anel anti-horário e mexe no resto', () => {
@@ -78,9 +114,33 @@ test('normalizeWinding conserta o anel anti-horário e mexe no resto', () => {
   assert.equal(ring.length, antiHorario.length);
 });
 
+test('normalizeWinding não anuncia correção que não fez', () => {
+  // Um anel de três pontos não dá para inverter: `reverseRing` devolve o
+  // anel intacto. Dizer "corrigido" nesse caso é pior que não dizer nada, e a
+  // validação estrutural tem que reprovar o anel.
+  const curto = [[0, 0], [1, 0], [1, 1]];
+  const { corrected } = normalizeWinding({ type: 'Polygon', coordinates: [curto] });
+  assert.equal(corrected.length, 1);
+  assert.match(corrected[0], /não dá para inverter/);
+});
+
 test('normalizeWinding deixa o que já está bom intacto', () => {
   const horario = [[0, 0], [0, 1], [1, 1], [1, 0], [0, 0]];
   const { geometry, corrected } = normalizeWinding({ type: 'Polygon', coordinates: [horario] });
   assert.deepEqual(corrected, []);
   assert.deepEqual(geometry.coordinates[0], horario);
+});
+
+test('o pino de Malta continua clicável e ancorado no lugar', () => {
+  // O pino tem duas exigências que o navegador não avisa quando quebra:
+  // receber o clique (`pointer-events`) e ficar ancorado no ponto projetado
+  // (o `translate` compõe com o `transform` inline do CSS2DRenderer, e um
+  // valor a mais joga o pino uma largura inteira para fora).
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  const bloco = html.match(/\.malta-pin\s*\{([^}]*)\}/);
+  assert.ok(bloco, 'não achei o bloco .malta-pin no index.html');
+  const css = bloco[1];
+  assert.match(css, /pointer-events:\s*auto/, 'o pino precisa receber o clique');
+  assert.match(css, /translate:\s*0\s+-50%/, 'o pino precisa ficar ancorado pela base');
+  assert.doesNotMatch(css, /translate:\s*-50%/, 'o translate do pino soma com o do CSS2DRenderer');
 });

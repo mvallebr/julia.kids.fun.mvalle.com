@@ -414,9 +414,11 @@ const mk = () => Globe()(globeEl)
     // depois o globo sobrescrevia com o país que estava por baixo do pino
     // (a Itália, quase sempre).
     //
-    // Parar a propagação no `pointerdown`/`pointerup` resolve: o globe.gl nem
-    // chega a marcar que o dedo baixou, e nunca agenda o clique dele. O
-    // `stopPropagation` só no `click` chegava tarde demais.
+    // O que resolve é o `pointerdown`: é ele que marca, no globe.gl, que o
+    // dedo foi para baixo. Sem essa parada, ele agenda o clique no quadro
+    // seguinte e sobrescreve Malta. O `pointerup` fica por segurança (o
+    // listener do container do globe.gl é de bolha, e uma parada de bolha
+    // também o impede), mas o que sustenta a correção é o `pointerdown`.
     el.addEventListener('pointerdown', (event) => { event.stopPropagation(); });
     el.addEventListener('pointerup', (event) => { event.stopPropagation(); });
     el.addEventListener('click', (event) => {
@@ -424,6 +426,10 @@ const mk = () => Globe()(globeEl)
       stopSpin();
       pinCard(f);
       pinnedId = f.properties.i;
+      // O tooltip segue o CURSOR, e não o pino: com o cursor sobre o pino, o
+      // raycast do globo acerta o país que está por baixo (a Itália), e o
+      // balão de Malta ficaria em cima da ficha de outro país.
+      hideTooltip();
     });
     return el;
   });

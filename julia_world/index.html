@@ -156,13 +156,16 @@
   .malta-pin {
     position: absolute;
     /* O `translate` separado, e não o `transform`: o globe.gl escreve um
-       `transform` inline na posição do elemento, e um `transform` do CSS
-       seria apagado por ele. O pino ficava com o canto no ponto projetado,
-       meio palmo fora do lugar.
-       E `pointer-events: auto` porque o contêiner do globe.gl é
-       `pointer-events: none` e o pino herdava isso: o botão que existe
-       justamente para Malta ser clicável não recebia clique nenhum. */
-    translate: -50% -100%;
+       `transform` inline na posição do elemento a cada quadro, e um
+       `transform` do CSS seria apagado por ele.
+       O valor é 0 -50% e NÃO -50% -100%: o CSS2DRenderer do three.js já
+       escreve `translate(-50%,-50%)` inline (o `center` padrão é 0,5/0,5), e
+       o `translate` da folha compõe ANTES do `transform` — as transladações
+       somam. Com -50% -100% o pino saía uma largura inteira à esquerda e
+       1,5 altura acima de Malta, apontando para o mar errado.
+       Com 0 -50% o resultado líquido é -50% -100%: o pino fica ancorado pela
+       base no ponto projetado e centrado na horizontal. */
+    translate: 0 -50%;
     pointer-events: auto;
     padding: 4px 10px; border: 2px solid rgba(245, 197, 66, .9); border-radius: 999px;
     background: rgba(28, 26, 62, .92); color: #fff6dd;
@@ -713,7 +716,7 @@
   <button id="btnSpin" title="Girar o globo sozinho">🌀 Girar</button>
 </div>
 
-<div id="hint"><span class="earth">🌍</span><span id="hintText">Passe o mouse em um país para descobrir segredos!</span></div>
+<div id="hint"><span class="earth">🌍</span><span id="hintText">Toque em um país para descobrir segredos!</span></div>
 
 <div id="tooltip" class="hidden">
   <div class="tip-head">
@@ -827,7 +830,7 @@
   </aside>
 </div>
 
-<script src="data/earth-data.js?v=002384cb5253"></script>
-<script src="lib/app.bundle.js?v=d570d49eb076"></script>
+<script src="data/earth-data.js?v=9f80a1541ab4"></script>
+<script src="lib/app.bundle.js?v=132050955dc9"></script>
 </body>
 </html>

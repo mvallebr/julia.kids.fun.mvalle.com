@@ -20,9 +20,14 @@
 //    mouse - e devolve Malta.
 //
 // A regra do conjunto de dados é: anel externo no sentido HORÁRIO (shoelace
-// negativo) e buraco no sentido contrário. A normalização abaixo garante
-// essa regra, e a verificação garante que a malha de cada ilha não saia da
-// própria ilha - que é o que realmente importa.
+// negativo) e buraco no sentido contrário. A normalização abaixo CORRIGE o que
+// está errado, e a validação estrutural REPROVA o que não dá para corrigir
+// (NaN, anel aberto, anel curto, geometria estranha).
+//
+// Uma ressalva honesta: como a normalização roda antes, um anel anti-horário
+// na FONTE é corrigido em silêncio e o build passa. O que o build reprova é o
+// resíduo: o que a normalização não conseguiu corrigir, e a malha que ainda
+// sai da ilha.
 
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
@@ -69,8 +74,16 @@ export function normalizeWinding(geometry) {
     if (!island.length) return island;
     const outer = island[0];
     if (ringShoelace(outer) > 0) {
-      corrected.push(`${label}: anel externo invertido (era anti-horário)`);
-      island = [reverseRing(outer), ...island.slice(1)];
+      const fixed = reverseRing(outer);
+      // `reverseRing` devolve intacto um anel com menos de quatro pontos. Dizer
+      // "corrigido" quando não corrigiu é pior que não dizer nada — e a
+      // validação estrutural vai reprovar o anel assim mesmo.
+      if (fixed === outer) {
+        corrected.push(`${label}: anel externo anti-horário com ${outer.length} pontos — não dá para inverter`);
+      } else {
+        corrected.push(`${label}: anel externo invertido (era anti-horário)`);
+        island = [fixed, ...island.slice(1)];
+      }
     }
     // Os buracos andam na direção contrária do anel externo.
     const outerIsClockwise = ringShoelace(island[0]) < 0;
@@ -78,8 +91,13 @@ export function normalizeWinding(geometry) {
       if (index === 0) return ring;
       const holeIsClockwise = ringShoelace(ring) < 0;
       if (holeIsClockwise === outerIsClockwise) {
+        const fixed = reverseRing(ring);
+        if (fixed === ring) {
+          corrected.push(`${label}: buraco ${index} na orientação errada com ${ring.length} pontos — não dá para inverter`);
+          return ring;
+        }
         corrected.push(`${label}: buraco ${index} invertido`);
-        return reverseRing(ring);
+        return fixed;
       }
       return ring;
     });
@@ -102,59 +120,209 @@ export function normalizeWinding(geometry) {
 }
 
 /**
- * Verifica, com a MESMA biblioteca que desenha o globo, que a malha de cada
- * ilha não passa da própria ilha.
+ * Valida a ESTRUTURA de uma ilha, depois da normalização.
  *
- * Medir é melhor que conferir regra: a regra é a hipótese, e a medição é o
- * fato. Se um dia entrar um anel com a orientação errada - de uma fonte nova,
- * de uma simplifier nova - o build falha em vez de publicar um atlas que
- * responde "Malta" a qualquer clique.
+ * A normalização corrige o que dá para corrigir (a orientação). O que não dá
+ * — coordenada NaN, anel aberto, anel com menos de quatro pontos, anel de
+ * área zero, geometria que não é polígono — precisa PARAR o build, porque
+ * nenhuma normalização conserta isso e o dado sairia publicado assim.
+ *
+ * E a normalização não pode anunciar uma correção que não fez: `reverseRing`
+ * devolve intacto um anel com menos de quatro pontos, e dizer "corrigido"
+ * nesse caso é pior que não dizer nada.
+ */
+export function validateStructure(feature) {
+  const problems = [];
+  const label = `${feature.properties.i} (${feature.properties.n})`;
+  const geometry = feature.geometry;
+
+  if (!geometry || (geometry.type !== 'Polygon' && geometry.type !== 'MultiPolygon')) {
+    problems.push(`${label}: geometria do tipo "${geometry?.type ?? 'nenhuma'}" — o atlas só sabe desenhar Polygon e MultiPolygon`);
+    return problems;
+  }
+
+  const islands = islandsOf(geometry);
+  if (!islands.length) problems.push(`${label}: sem nenhuma ilha`);
+
+  islands.forEach((island, index) => {
+    const where = `${label} ilha ${index}`;
+    if (!island.length) {
+      problems.push(`${where}: anel vazio`);
+      return;
+    }
+    island.forEach((ring, ringIndex) => {
+      const ringWhere = `${where} anel ${ringIndex}`;
+      if (ring.length < 4) {
+        problems.push(`${ringWhere}: ${ring.length} ponto(s) — um anel precisa de pelo menos 4`);
+        return;
+      }
+      const first = ring[0];
+      const last = ring[ring.length - 1];
+      if (first[0] !== last[0] || first[1] !== last[1]) {
+        problems.push(`${ringWhere}: anel aberto (começa em ${first} e termina em ${last})`);
+      }
+      if (ring.some((point) => !Number.isFinite(point[0]) || !Number.isFinite(point[1]))) {
+        problems.push(`${ringWhere}: coordenada não finita`);
+        return;
+      }
+      const area = ringShoelace(ring);
+      if (area === 0) problems.push(`${ringWhere}: área zero`);
+      // A orientação: o anel externo horário, o buraco na direção contrária.
+      // É a MESMA regra que a normalização aplica — aqui ela é conferida em vez
+      // de corrigida, e uma falha é erro de build.
+      const shouldBeClockwise = ringIndex === 0;
+      const isClockwise = area < 0;
+      if (shouldBeClockwise !== isClockwise) {
+        problems.push(`${ringWhere}: anel ${isClockwise ? 'horário' : 'anti-horário'} onde a regra pede ${shouldBeClockwise ? 'horário' : 'anti-horário'}`);
+      }
+    });
+  });
+  return problems;
+}
+
+/**
+ * Verifica que a malha de cada ilha não passa da própria ilha.
+ *
+ * São DUAS checagens, e a ordem importa:
+ *
+ * 1. A CHECAGEM PRIMÁRIA, que é fatal: o d3-geo tem de devolver os limites
+ *    reais da ilha. É a raiz do defeito — com os limites do mundo inteiro, a
+ *    biblioteca não aplica a regra "polígono pequeno não ganha pontos
+ *    internos" e espalha a grade em espiral pelo globo, e a malha passa a
+ *    cobrir tudo. Esta checagem depende de `d3-geo`, que é uma dependência
+ *    DECLARADA: se ela sumir, o build quebra em vez de continuar sem
+ *    verificação nenhuma.
+ *
+ * 2. A MEDIÇÃO, que é extra: a malha triangulada de verdade fica dentro da
+ *    ilha? Ela confirma o fim da história medindo, e não por regra. Depende de
+ *    um caminho interno de `three-conic-polygon-geometry`, que pode mudar de
+ *    lugar a cada versão — por isso ela AVISA e segue, em vez de fingir que
+ *    verificou.
  */
 export async function verifyIslandMeshes(features, root) {
+  // A tolerância NÃO é um número mágico: o d3-geo trabalha na esfera, e o
+  // polígono esférico avança um pouco além da caixa plana do anel. O avanço
+  // cresce com o quadrado do comprimento da aresta (para uma aresta de L
+  // radianos, o desvio é da ordem de L²/8). Medido no conjunto atual: o maior
+  // avanço legítimo é 0,0123 grau (Sudão), e um polígono de 10 graus já
+  // falharia com a tolerância antiga de 0,01.
+  const slackFor = (island) => {
+    const points = island.flat(1);
+    let longest = 0;
+    for (let i = 1; i < points.length; i += 1) {
+      const a = points[i - 1];
+      const b = points[i];
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (length > longest) longest = length;
+    }
+    const radians = (longest * Math.PI) / 180;
+    // Dobro do limite teórico: o geodésico não é o arco de latitude uniforme.
+    return Math.max(0.05, ((radians * radians) / 8) * (180 / Math.PI) * 2);
+  };
+
+  const ownBounds = (island) => {
+    const points = island.flat(1);
+    const lngs = points.map((p) => p[0]);
+    const lats = points.map((p) => p[1]);
+    return {
+      points,
+      lng: [Math.min(...lngs), Math.max(...lngs)],
+      lat: [Math.min(...lats), Math.max(...lats)],
+    };
+  };
+
+  const problems = [];
+
+  // ── 1. Primária: os limites que o d3-geo devolve ──────────────────────────
+  //
+  // A comparação tem dois braços, e é assim porque "os limites são maiores
+  // que os da ilha" NÃO é, sozinho, defeito: o d3-geo trabalha na esfera, e o
+  // polígono esférico avança um pouco além da caixa plana do anel. Medido no
+  // conjunto de dados inteiro: o maior avanço legítimo é 0,0123 grau (Sudão),
+  // por causa da curvatura. O defeito, esse, são ~180 graus.
+  //
+  // Por isso o primeiro braço é a ASSINATURA exata: os limites viraram o
+  // mundo inteiro (o d3-geo lendo o anel como "a esfera menos a ilha"). O
+  // segundo é uma margem folgada, 80 vezes o avanço legítimo, para pegar
+  // qualquer outra degeneração.
+  const WORLD_SPAN = 359.9; // graus de longitude: o mundo inteiro
+
+  const { geoBounds } = await import('d3-geo');
+  for (const feature of features) {
+    for (const [index, island] of islandsOf(feature.geometry).entries()) {
+      if (!island.length) continue;
+      const own = ownBounds(island);
+      const bounds = geoBounds({ type: 'Polygon', coordinates: island });
+      const finite = bounds.every((pair) => pair.every((value) => Number.isFinite(value)));
+      if (!finite) {
+        problems.push(
+          `${feature.properties.i} (${feature.properties.n}) ilha ${index}: o d3-geo não devolveu limites utilizáveis`,
+        );
+        continue;
+      }
+      const ownLngSpan = own.lng[1] - own.lng[0];
+      const boundsLngSpan = bounds[1][0] - bounds[0][0];
+      const label = `${feature.properties.i} (${feature.properties.n}) ilha ${index}`;
+      if (boundsLngSpan >= WORLD_SPAN && ownLngSpan < WORLD_SPAN) {
+        problems.push(
+          `${label}: o d3-geo leu a ilha como "a esfera menos a ilha" e devolveu os limites do mundo `
+          + `(longitude de ${bounds[0][0].toFixed(1)} a ${bounds[1][0].toFixed(1)} para uma ilha de `
+          + `${own.lng[0].toFixed(2)} a ${own.lng[1].toFixed(2)})`,
+        );
+        continue;
+      }
+      const excess = Math.max(
+        own.lng[0] - bounds[0][0], bounds[1][0] - own.lng[1],
+        own.lat[0] - bounds[0][1], bounds[1][1] - own.lat[1],
+      );
+      if (excess > slackFor(island)) {
+        problems.push(
+          `${label}: os limites passam da ilha em ${excess.toFixed(3)} graus `
+          + `(${JSON.stringify(bounds.map((p) => p.map((v) => +v.toFixed(2))))} para uma ilha de `
+          + `${JSON.stringify([own.lng.map((v) => +v.toFixed(2)), own.lat.map((v) => +v.toFixed(2))])})`,
+        );
+      }
+    }
+  }
+
+  // ── 2. Medição: a malha de verdade ────────────────────────────────────────
   const libPath = join(root, 'node_modules/three-conic-polygon-geometry/src/geoPolygonTriangulate.js');
-  let triangulate;
+  let triangulate = null;
   try {
     ({ default: triangulate } = await import(pathToFileURL(libPath).href));
   } catch (error) {
-    // Sem a biblioteca não dá para medir. Não é motivo para quebrar o build:
-    // a dependência é transitiva e pode mudar de lugar.
-    return { skipped: true, reason: error.message, problems: [] };
+    console.log(`atenção: medição de malha pulada (${error.message}) — a checagem primária segue valendo`);
   }
 
-  const problems = [];
-  const TOLERANCE = 0.01; // graus
-
-  for (const feature of features) {
-    const islands = islandsOf(feature.geometry);
-    islands.forEach((island, index) => {
-      if (!island.length) return;
-      const own = island.flat(1);
-      const lngs = own.map((p) => p[0]);
-      const lats = own.map((p) => p[1]);
-      const ownLng = [Math.min(...lngs), Math.max(...lngs)];
-      const ownLat = [Math.min(...lats), Math.max(...lats)];
-
-      let mesh;
-      try {
-        mesh = triangulate(island, { resolution: 5 });
-      } catch (error) {
-        problems.push(`${feature.properties.i}: ilha ${index} não triangulou (${error.message})`);
-        return;
-      }
-      const points = mesh.triangles.points;
-      const meshLng = [Math.min(...points.map((p) => p[0])), Math.max(...points.map((p) => p[0]))];
-      const meshLat = [Math.min(...points.map((p) => p[1])), Math.max(...points.map((p) => p[1]))];
-
-      const lngExcess = Math.max(ownLng[0] - meshLng[0], meshLng[1] - ownLng[1]);
-      const latExcess = Math.max(ownLat[0] - meshLat[0], meshLat[1] - ownLat[1]);
-      if (lngExcess > TOLERANCE || latExcess > TOLERANCE) {
-        problems.push(
-          `${feature.properties.i} (${feature.properties.n}) ilha ${index}: a malha sai da ilha `
-          + `(${meshLng[0].toFixed(2)}..${meshLng[1].toFixed(2)} × ${meshLat[0].toFixed(2)}..${meshLat[1].toFixed(2)}) `
-          + `para uma ilha de ${ownLng[0].toFixed(2)}..${ownLng[1].toFixed(2)} × ${ownLat[0].toFixed(2)}..${ownLat[1].toFixed(2)}`,
+  if (triangulate) {
+    for (const feature of features) {
+      for (const [index, island] of islandsOf(feature.geometry).entries()) {
+        if (!island.length) continue;
+        const own = ownBounds(island);
+        let mesh;
+        try {
+          mesh = triangulate(island, { resolution: 5 });
+        } catch (error) {
+          problems.push(`${feature.properties.i}: ilha ${index} não triangulou (${error.message})`);
+          continue;
+        }
+        const points = mesh.triangles.points;
+        const meshLng = [Math.min(...points.map((p) => p[0])), Math.max(...points.map((p) => p[0]))];
+        const meshLat = [Math.min(...points.map((p) => p[1])), Math.max(...points.map((p) => p[1]))];
+        const excess = Math.max(
+          own.lng[0] - meshLng[0], meshLng[1] - own.lng[1],
+          own.lat[0] - meshLat[0], meshLat[1] - own.lat[1],
         );
+        if (excess > slackFor(island)) {
+          problems.push(
+            `${feature.properties.i} (${feature.properties.n}) ilha ${index}: a malha sai da ilha `
+            + `(${meshLng[0].toFixed(2)}..${meshLng[1].toFixed(2)} × ${meshLat[0].toFixed(2)}..${meshLat[1].toFixed(2)}) `
+            + `para uma ilha de ${own.lng[0].toFixed(2)}..${own.lng[1].toFixed(2)} × ${own.lat[0].toFixed(2)}..${own.lat[1].toFixed(2)}`,
+          );
+        }
       }
-    });
+    }
   }
+
   return { skipped: false, problems };
 }

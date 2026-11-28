@@ -326,9 +326,27 @@ Antes de qualquer commit:
    tudo, e por isso o defeito só aparecia no celular: os botões de resposta do
    quiz e os botões do minijogo ficavam embaixo da dobra, sem como chegar lá,
    e o jogo ficava injogável. Todo painel rolável precisa do seu próprio
-   `touch-action: pan-y`, e o teste tem que ser **com arrasto de toque de
-   verdade** (`page.touchscreen`), não com `scrollTop = n` — que passa e não
-   prova nada.
+   `touch-action: pan-y`.
+
+   O que existe hoje, e é estático: `test/css-layout.test.js` lê o
+   `index.html` e confere a INTENÇÃO declarada (`touch-action`, teto de altura,
+   `dvh`, backdrop como rolador). Apagar o `pan-y` de um painel reprova o
+   teste. É o que fecha o ciclo sem navegador.
+
+   O que **não** existe: um teste de layout de verdade, com arrasto de toque.
+   O projeto não tem Playwright (`package.json` traz só `esbuild` e `three`),
+   e `page.touchscreen` é API dele — o passo a passo abaixo descreve o que
+   fazer, não um comando que rode. Quando houver navegador no CI, este é o
+   lugar de subir o teste de layout:
+
+   1. abrir o minigame em viewport de celular;
+   2. arrastar o dedo DENTRO do painel (toque de verdade, não
+      `scrollTop = n`, que passa e não prova nada);
+   3. conferir que o `scrollTop` do painel mudou e que os botões de ação
+      entraram na tela.
+
+   Manual, hoje: `npm run dev`, abrir em tela de celular (ou no modo
+   dispositivo do navegador), e arrastar o dedo dentro do painel aberto.
 9. **O grep de CJK do `verify` só olha `src/`.** Em 2026-09-27 o caractere
    escapou quatro vezes: em `.md`, em um comentário de teste, em dois `.js` e
    **uma vez na mensagem de um commit**, que o grep nunca vê. Confira `src/`,

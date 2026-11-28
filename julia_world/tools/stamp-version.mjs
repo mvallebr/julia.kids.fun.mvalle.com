@@ -27,10 +27,22 @@ const hashOf = (relative) => createHash('sha256')
   .digest('hex')
   .slice(0, 12);
 
+// O arquivo de dados carrega a data do build (`built`), que muda TODO DIA
+// mesmo sem um país ter mudado. Hashear o arquivo inteiro fazia o `?v=`
+// do dado virar um cache miss diário — o navegador baixava 525 kB de novo
+// por nada. A data sai da conta; o resto do arquivo, não.
+const hashOfData = () => createHash('sha256')
+  .update(
+    readFileSync(join(appRoot, 'data/earth-data.js'), 'utf8')
+      .replace(/"built":"[^"]*"/, '"built":"<data do build>"'),
+  )
+  .digest('hex')
+  .slice(0, 12);
+
 const html = readFileSync(htmlPath, 'utf8');
 const targets = [
   { pattern: /lib\/app\.bundle\.js\?v=[A-Za-z0-9._-]*/, stamp: `lib/app.bundle.js?v=${hashOf('lib/app.bundle.js')}` },
-  { pattern: /data\/earth-data\.js\?v=[A-Za-z0-9._-]*/, stamp: `data/earth-data.js?v=${hashOf('data/earth-data.js')}` },
+  { pattern: /data\/earth-data\.js\?v=[A-Za-z0-9._-]*/, stamp: `data/earth-data.js?v=${hashOfData()}` },
 ];
 
 let replaced = html;

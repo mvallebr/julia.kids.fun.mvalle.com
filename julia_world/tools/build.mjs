@@ -1,7 +1,7 @@
 // Gera data/earth-data.js (dados embutidos: geometria enxuta + metadados + curiosidades PT-BR)
 // Fonte: Natural Earth 110m (data/world.geojson) + dr5hn countries (data/countries.json) + tools/funfacts.json
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { normalizeWinding, verifyIslandMeshes } from './geometry-guard.mjs';
+import { normalizeWinding, validateStructure, verifyIslandMeshes } from './geometry-guard.mjs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -202,15 +202,30 @@ for (const f of NE.features) {
 // A verificação roda no build, não depois. Um atlas que responde "Malta" a
 // qualquer clique só aparece no navegador - e é exatamente o tipo de defeito
 // que precisa travar o build, não uma nota na documentação.
+//
+// Duas checagens, nesta ordem:
+// 1. a ESTRUTURA do que a normalização entregou: anel fechado, coordenada
+//    finita, pelo menos quatro pontos, orientação certa, geometria do tipo
+//    que o atlas sabe desenhar;
+// 2. a GEOMETRIA: os limites que o d3-geo devolve e a malha de verdade.
+//
+// A primeira é o que reprova um anel que a normalização não conseguiu corrigir.
+// A segunda é o que reprova a malha que cobre o globo.
+const structureProblems = features.flatMap((feature) => validateStructure(feature));
+if (structureProblems.length) {
+  console.error(`\n${structureProblems.length} problema(s) de estrutura na geometria:`);
+  for (const problem of structureProblems) console.error(` - ${problem}`);
+  process.exit(1);
+}
+
 const check = await verifyIslandMeshes(features, root);
-if (check.skipped) {
-  console.log(`atenção: verificação de malha pulada (${check.reason})`);
-} else if (check.problems.length) {
+if (check.problems.length) {
   console.error(`\n${check.problems.length} ilha(s) com a malha fora do país:`);
   for (const problem of check.problems) console.error(` - ${problem}`);
   process.exit(1);
 } else {
-  console.log(`malhas verificadas: ${features.length} países dentro das próprias fronteiras`);
+  const islands = features.reduce((n, f) => n + (f.geometry.type === 'MultiPolygon' ? f.geometry.coordinates.length : 1), 0);
+  console.log(`geometria verificada: ${islands} ilha(s) de ${features.length} país(es) dentro das próprias fronteiras`);
 }
 
 const out = {
