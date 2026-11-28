@@ -93,6 +93,10 @@
     #journal {
       position: absolute; top: calc(60px + env(safe-area-inset-top)); left: 10px; z-index: 25;
       width: min(300px, calc(100vw - 20px)); padding: 14px 16px;
+      /* O caderno cresce com a lista de peças e de quests: sem teto, ele
+         descia por cima da tela e o rodapé sumia. */
+      max-height: calc(100vh - 76px - env(safe-area-inset-top)); overflow-y: auto;
+      touch-action: pan-y; overscroll-behavior: contain;
       background: rgba(24, 19, 50, .94); border: 2px solid rgba(245, 197, 66, .55);
       border-radius: 18px; box-shadow: 0 14px 34px rgba(0,0,0,.45);
     }
@@ -175,6 +179,10 @@
       position: absolute; inset: 0; z-index: 60;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
       gap: 16px; padding: 20px; text-align: center; overflow-y: auto;
+      /* Mesma razão dos painéis: o `touch-action: none` do corpo impede o
+         arrasto do dedo, e um texto de capítulo longo punha o botão
+         "Continuar" embaixo da dobra, sem como chegar lá. */
+      touch-action: pan-y; overscroll-behavior: contain;
       background: radial-gradient(1000px 700px at 50% -10%, rgba(122, 78, 207, .5), transparent 60%), rgba(10, 7, 26, .96);
     }
     .rpg-story-art {
@@ -251,7 +259,22 @@
       width: min(440px, 100%); padding: 22px 22px 20px; color: #293354; text-align: left;
       background: #fffaf0; border: 2px solid rgba(245, 197, 66, .55); border-radius: 22px;
       box-shadow: 0 20px 50px rgba(0,0,0,.45);
+      /* Nenhum painel pode ser mais alto que a tela: o backdrop é um flex
+         centralizado, e um painel mais alto que a viewport fica com o topo
+         ACIMA da tela e o rodapé ABAIXO — e as duas pontas somem. */
+      max-height: 88vh; overflow-y: auto;
+      /* O corpo inteiro tem `touch-action: none`, para o dedo não roubar o
+         arrasto do mundo 3D. Mas isso alcança os MODAIS: um painel com
+         `overflow-y: auto` dentro de um corpo sem toque não rola no toque, e
+         tudo que fica abaixo da dobra - as opções de resposta do quiz, os
+         botões do minijogo - fica inalcançável. No computador a roda do mouse
+         rola tudo, e por isso o defeito só aparecia no celular, com o jogo
+         "injogável" e os controles "fora da tela".
+         `pan-y` devolve o arrasto vertical ao painel, e `overscroll-behavior`
+         impede que a rolagem do painel continue no mundo atrás dele. */
+      touch-action: pan-y; overscroll-behavior: contain;
     }
+    #wordsList { touch-action: pan-y; overscroll-behavior: contain; }
     .rpg-panel h2 { margin: 0 0 8px; color: #1f2c66; font-family: 'Fredoka', sans-serif; font-size: 22px; }
     .rpg-panel p { margin: 0; color: #5a678d; font-size: 14px; line-height: 1.5; }
     .rpg-panel .rpg-panel-buttons { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }

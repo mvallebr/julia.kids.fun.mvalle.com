@@ -319,7 +319,17 @@ Antes de qualquer commit:
    Sem o bump, o sintoma é QA mentindo: o teste passa, a captura é da versão
    antiga.
 7. Depois do push: conferir o `?v=` no ar e o **md5 do bundle live = local**.
-8. **O grep de CJK do `verify` só olha `src/`.** Em 2026-09-27 o caractere
+8. **Teste de TOQUE em qualquer coisa que possa passar da dobra.** O corpo
+   tem `touch-action: none` para o dedo não roubar o arrasto do mundo 3D — e
+   isso alcança os modais: um painel com `overflow-y: auto` dentro de um
+   corpo sem toque **não rola no toque**. No computador a roda do mouse rola
+   tudo, e por isso o defeito só aparecia no celular: os botões de resposta do
+   quiz e os botões do minijogo ficavam embaixo da dobra, sem como chegar lá,
+   e o jogo ficava injogável. Todo painel rolável precisa do seu próprio
+   `touch-action: pan-y`, e o teste tem que ser **com arrasto de toque de
+   verdade** (`page.touchscreen`), não com `scrollTop = n` — que passa e não
+   prova nada.
+9. **O grep de CJK do `verify` só olha `src/`.** Em 2026-09-27 o caractere
    escapou quatro vezes: em `.md`, em um comentário de teste, em dois `.js` e
    **uma vez na mensagem de um commit**, que o grep nunca vê. Confira `src/`,
    `test/`, `tools/`, `ROADMAP.md` **e a mensagem do commit** antes de amend.
