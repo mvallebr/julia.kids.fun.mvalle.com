@@ -114,4 +114,11 @@ test('os overlays de tela cheia não perdem o topo quando transbordam', () => {
     /\.rpg-story > :first-child[^}]*margin-top:\s*auto/,
     'o primeiro filho do overlay precisa de margin-top: auto para centralizar quando cabe',
   );
+  // E o último precisa do outro lado: com só o primeiro, o grupo fica colado
+  // no topo em vez de no meio, quando cabe.
+  assert.match(
+    html,
+    /\.rpg-story > :last-child[^}]*margin-bottom:\s*auto/,
+    'o último filho do overlay precisa de margin-bottom: auto para centralizar quando cabe',
+  );
 });

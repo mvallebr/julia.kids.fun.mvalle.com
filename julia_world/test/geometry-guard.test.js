@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   ringShoelace, normalizeWinding, validateStructure, verifyIslandMeshes,
-  slackFor, sphericalDistance,
+  slackFor, sphericalDistance, ringArea, isComplement,
 } from '../tools/geometry-guard.mjs';
 import { hashOfData } from '../tools/stamp-version.mjs';
 
@@ -131,13 +131,17 @@ test('normalizeWinding conserta o anel anti-horário e mexe no resto', () => {
 });
 
 test('normalizeWinding não anuncia correção que não fez', () => {
-  // Um anel de três pontos não dá para inverter: `reverseRing` devolve o
-  // anel intacto. Dizer "corrigido" nesse caso é pior que não dizer nada, e a
-  // validação estrutural tem que reprovar o anel.
+  // Um anel de três pontos não é lido pelo d3 como "a esfera menos a ilha" —
+  // ele não tem área nenhuma. Então não há o que inverter, e a normalização
+  // não tem nada a anunciar. Quem reprova o anel é a validação estrutural
+  // (faltam pontos para fechar um anel).
   const curto = [[0, 0], [1, 0], [1, 1]];
   const { corrected } = normalizeWinding({ type: 'Polygon', coordinates: [curto] });
-  assert.equal(corrected.length, 1);
-  assert.match(corrected[0], /não dá para inverter/);
+  assert.deepEqual(corrected, [], 'a normalização anunciou correção onde não tinha o que corrigir');
+  assert.ok(validateStructure({
+    properties: { i: 'XX', n: 'Teste' },
+    geometry: { type: 'Polygon', coordinates: [curto] },
+  }).length > 0, 'a validação estrutural aceitou um anel de três pontos');
 });
 
 test('normalizeWinding deixa o que já está bom intacto', () => {
@@ -188,46 +192,57 @@ test('a folga da guarda não é inflada por aresta fantasma', () => {
 
   // Caso 2: a última aresta de um anel e a primeira do anel seguinte (a borda
   // de um buraco) não são uma aresta.
+  //
+  // A fixture é montada para que a ligação artificial seja a MAIOR aresta: se
+  // ela for menor que as arestas de verdade, o teste passa mesmo com a
+  // implementação errada — e foi exatamente o que aconteceu na primeira
+  // versão deste teste.
   const comBuraco = [
-    [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]],
-    [[2, 2], [8, 2], [8, 8], [2, 8], [2, 2]],
+    [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]],
+    [[0.9, 0.9], [0.1, 0.9], [0.1, 0.1], [0.9, 0.1], [0.9, 0.9]],
   ];
-  const soOExterior = [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]];
+  const soOExterior = [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]];
   assert.equal(slackFor(comBuraco), slackFor(soOExterior), 'o buraco inflou a folga');
+  // E a folga não pode ser a de uma aresta de 1,3 grau (a ligação entre os
+  // anéis achatados): com a implementação antiga, o achatamento media essa
+  // ligação e a folga crescia.
+  assert.ok(slackFor(comBuraco) < 0.2, `a folga foi inflada pelo buraco: ${slackFor(comBuraco)}`);
 });
 
-test('uma ilha legítima no antimeridiano não é reprovada', async () => {
-  // Uma ilha que atravessa o antimeridiano é legítima, e os limites do d3-geo
-  // saem com a longitude virada (minLng maior que maxLng). A guarda tem que
-  // aguentar esse caso sem chamar de defeito — e sem inflar a folga, que é o
-  // que a faria deixar passar qualquer coisa.
-  const feature = {
-    properties: { i: 'ZZ', n: 'Teste' },
-    geometry: {
-      type: 'Polygon',
-      coordinates: [[[179, -1], [-179, -1], [-179, 1], [179, 1], [179, -1]]],
-    },
-  };
-  const result = await verifyIslandMeshes([feature], root);
-  assert.deepEqual(result.problems, [], `ilha legítima reprovada:\n${result.problems.join('\n')}`);
-  assert.deepEqual(validateStructure(feature), [], 'a ilha legítima devia passar na validação estrutural');
-  // E a guarda tem que DECLARAR que pulou, em vez de fingir que conferiu.
-  assert.equal(result.skippedAntimeridian.length, 1, 'a guarda pulou a ilha sem dizer');
+test('no antimeridiano, a ASSINATURA do defeito é a área, não os limites', async () => {
+  // Este é o caso que a terceira revisão achou: uma ilha pequena que cruza o
+  // antimeridiano tem os LIMITES do mundo tanto virada quanto não virada — o
+  // d3-geo não distingue as duas coisas. Quem distingue é a ÁREA: virada, a
+  // ilha é lida como "a esfera menos a ilha" (área perto de 4π).
+  //
+  // E é por isso que a guarda NÃO pode pular as ilhas do antimeridiano: pular
+  // uma ilha que a biblioteca de malha não sabe triangular é o defeito do
+  // Malta voltando sem ninguém ver.
+  const virada = { type: 'Polygon', coordinates: [[[179, -1], [-179, -1], [-179, 1], [179, 1], [179, -1]]] };
+  const correta = { type: 'Polygon', coordinates: [[[179, -1], [179, 1], [-179, 1], [-179, -1], [179, -1]]] };
+
+  const featureVirada = { properties: { i: 'ZZ', n: 'Teste' }, geometry: virada };
+  const resultadoVirada = await verifyIslandMeshes([featureVirada], root);
+  assert.ok(resultadoVirada.problems.length > 0, 'a guarda passou em cima da ilha virada no antimeridiano');
+
+  // E a ilha CORRETA no antimeridiano não pode ser reprovada.
+  const featureCorreta = { properties: { i: 'ZZ', n: 'Teste' }, geometry: correta };
+  const resultadoCorreto = await verifyIslandMeshes([featureCorreta], root);
+  assert.deepEqual(resultadoCorreto.problems, [], `ilha legítima reprovada:\n${resultadoCorreto.problems.join('\n')}`);
 });
 
-test('a folga pequena ainda reprova um defeito de verdade', async () => {
-  // O teste de cima é o caso legítimo; este é o defeito. A ilha está no
-  // antimeridiano e o anel está na orientação errada: o d3-geo vai ler
-  // "a esfera menos a ilha", e a guarda tem que dizer.
-  const feature = {
-    properties: { i: 'ZZ', n: 'Teste' },
-    geometry: {
-      type: 'Polygon',
-      coordinates: [[[179, -1], [179, 1], [-179, 1], [-179, -1], [179, -1]]],
-    },
-  };
-  // No antimeridiano, os limites não distinguem anel virado de anel legítimo.
-  // Quem pega o anel virado é a validação estrutural, que confere a
-  // ORIENTAÇÃO — e essa é exata, sem depender do d3-geo.
-  assert.deepEqual(validateStructure(feature).length > 0, true, 'a validação estrutural aceitou o anel virado');
+test('normalizar uma ilha no antimeridiano deixa a malha LOCAL', async () => {
+  // O ponto final de tudo: depois de normalizar, a ilha do antimeridiano tem
+  // de triangular para uma malha pequena. A malha globalizada era o defeito
+  // do Malta — e a assinatura dela era a área, não os limites.
+  const virada = { type: 'Polygon', coordinates: [[[179, -1], [-179, -1], [-179, 1], [179, 1], [179, -1]]] };
+  const { geometry } = normalizeWinding(virada);
+  const area = ringArea(geometry.coordinates[0]);
+  assert.ok(!isComplement(area), `a ilha normalizada ainda é lida como a esfera menos a ilha (área ${area.toFixed(4)})`);
+
+  // E a malha de verdade: pequena, não o globo inteiro.
+  const triangulate = (await import('../node_modules/three-conic-polygon-geometry/src/geoPolygonTriangulate.js')).default;
+  const pontos = triangulate(geometry.coordinates, { resolution: 5 }).triangles.points;
+  const altura = Math.max(...pontos.map((p) => p[1])) - Math.min(...pontos.map((p) => p[1]));
+  assert.ok(altura < 10, `a malha ainda cobre o globo: ${altura.toFixed(1)} graus de latitude`);
 });

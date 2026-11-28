@@ -31,6 +31,7 @@
 
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
+import { geoArea } from 'd3-geo';
 
 /**
  * Distância esférica entre dois pontos, em graus.
@@ -62,6 +63,30 @@ export function sphericalDistance(a, b) {
  */
 function crossesAntimeridian(own) {
   return own.lng[0] < -170 && own.lng[1] > 170;
+}
+
+/**
+ * A área que o d3-geo devolve para um anel lido como polígono.
+ *
+ * É a MESMA convenção que a biblioteca de malha usa para decidir o que é o
+ * país. Por isso ela é o critério certo, e o shoelace plano não é: num anel que
+ * cruza o antimeridiano o shoelace dá o sentido CONTRÁRIO, e normalizar pelo
+ * sentido errado produzia uma malha que cobria o globo — o mesmo defeito do
+ * Malta, só que com outro disfarce.
+ *
+ * Lido pelo d3, um anel devolve a área do PAÍS (pequena) ou a área do
+ * COMPLEMENTO (perto de 4π). Uma ilha com área perto de 4π é o defeito: o d3
+ * está lendo "a esfera menos a ilha".
+ */
+const FULL_SPHERE = 4 * Math.PI;
+
+export function ringArea(ring) {
+  return geoArea({ type: 'Polygon', coordinates: [ring] });
+}
+
+/** O anel está sendo lido como o complemento da esfera? */
+export function isComplement(area) {
+  return Number.isFinite(area) && area > FULL_SPHERE / 2;
 }
 
 /** Área com sinal de um anel (shoelace). Negativo = horário. */
@@ -108,28 +133,30 @@ export function normalizeWinding(geometry) {
 
   const fixIsland = (island, label) => {
     if (!island.length) return island;
+    // O anel externo tem de ser lido pelo d3 como o PAÍS (área pequena). Se
+    // ele é lido como o complemento, está virado.
     const outer = island[0];
-    if (ringShoelace(outer) > 0) {
+    if (isComplement(ringArea(outer))) {
       const fixed = reverseRing(outer);
       // `reverseRing` devolve intacto um anel com menos de quatro pontos. Dizer
       // "corrigido" quando não corrigiu é pior que não dizer nada — e a
       // validação estrutural vai reprovar o anel assim mesmo.
       if (fixed === outer) {
-        corrected.push(`${label}: anel externo anti-horário com ${outer.length} pontos — não dá para inverter`);
+        corrected.push(`${label}: anel externo lido como a esfera menos a ilha, com ${outer.length} pontos — não dá para inverter`);
       } else {
-        corrected.push(`${label}: anel externo invertido (era anti-horário)`);
+        corrected.push(`${label}: anel externo invertido (o d3 lia "a esfera menos a ilha")`);
         island = [fixed, ...island.slice(1)];
       }
     }
-    // Os buracos andam na direção contrária do anel externo.
-    const outerIsClockwise = ringShoelace(island[0]) < 0;
+    // E os buracos andam ao contrário: lidos sozinhos, um buraco é o
+    // complemento (área perto de 4π), e o anel externo é o país (área
+    // pequena).
     island = island.map((ring, index) => {
       if (index === 0) return ring;
-      const holeIsClockwise = ringShoelace(ring) < 0;
-      if (holeIsClockwise === outerIsClockwise) {
+      if (!isComplement(ringArea(ring))) {
         const fixed = reverseRing(ring);
         if (fixed === ring) {
-          corrected.push(`${label}: buraco ${index} na orientação errada com ${ring.length} pontos — não dá para inverter`);
+          corrected.push(`${label}: buraco ${index} lido como país com ${ring.length} pontos — não dá para inverter`);
           return ring;
         }
         corrected.push(`${label}: buraco ${index} invertido`);
@@ -201,15 +228,24 @@ export function validateStructure(feature) {
         problems.push(`${ringWhere}: coordenada não finita`);
         return;
       }
-      const area = ringShoelace(ring);
+      const area = ringArea(ring);
+      if (!Number.isFinite(area)) {
+        problems.push(`${ringWhere}: a área do d3-geo não é um número`);
+        return;
+      }
       if (area === 0) problems.push(`${ringWhere}: área zero`);
-      // A orientação: o anel externo horário, o buraco na direção contrária.
-      // É a MESMA regra que a normalização aplica — aqui ela é conferida em vez
-      // de corrigida, e uma falha é erro de build.
-      const shouldBeClockwise = ringIndex === 0;
-      const isClockwise = area < 0;
-      if (shouldBeClockwise !== isClockwise) {
-        problems.push(`${ringWhere}: anel ${isClockwise ? 'horário' : 'anti-horário'} onde a regra pede ${shouldBeClockwise ? 'horário' : 'anti-horário'}`);
+      // A ORIENTAÇÃO, pela área do d3: o anel externo tem de ser lido como o
+      // país (área pequena) e o buraco como o complemento (área perto de 4π).
+      // É a mesma regra que a normalização aplica, e a mesma que a biblioteca
+      // de malha usa — por isso ela vale também no antimeridiano, onde o
+      // shoelace plano mente.
+      const lidoComoComplemento = isComplement(area);
+      const deveSerComplemento = ringIndex > 0;
+      if (lidoComoComplemento !== deveSerComplemento) {
+        problems.push(
+          `${ringWhere}: o d3-geo lê este anel como ${lidoComoComplemento ? 'a esfera menos a ilha' : 'a ilha'} `
+          + `e a regra pede ${deveSerComplemento ? 'o complemento' : 'a ilha'} (área ${area.toFixed(4)})`,
+        );
       }
     });
   });
@@ -280,51 +316,41 @@ export async function verifyIslandMeshes(features, root) {
   };
 
   const problems = [];
-  const skippedAntimeridian = [];
 
-  // ── 1. Primária: os limites que o d3-geo devolve ──────────────────────────
+  // ── 1. Primária: a área que o d3-geo devolve ───────────────────────────────
   //
-  // A comparação tem dois braços, e é assim porque "os limites são maiores
-  // que os da ilha" NÃO é, sozinho, defeito: o d3-geo trabalha na esfera, e o
-  // polígono esférico avança um pouco além da caixa plana do anel. Medido no
-  // conjunto de dados inteiro: o maior avanço legítimo é 0,0123 grau (Sudão),
-  // por causa da curvatura. O defeito, esse, são ~180 graus.
+  // O defeito tem uma assinatura EXATA: o d3-geo lê a ilha como "a esfera
+  // menos a ilha", e a área do anel externo sai perto de 4π.
   //
-  // Por isso o primeiro braço é a ASSINATURA exata: os limites viraram o
-  // mundo inteiro (o d3-geo lendo o anel como "a esfera menos a ilha"). O
-  // segundo é uma margem folgada, 80 vezes o avanço legítimo, para pegar
-  // qualquer outra degeneração.
-  const WORLD_SPAN = 359.9; // graus de longitude: o mundo inteiro
-
+  // A assinatura por ÁREA funciona para qualquer geometria, inclusive as que
+  // cruzam o antimeridiano — onde os LIMITES também viram o mundo, e não
+  // distinguiam uma ilha legítima de uma virada. Foi por isso que a guarda
+  // pulava as ilhas do antimeridiano: e pular uma ilha que a biblioteca de
+  // malha NÃO sabe triangular é exatamente o defeito voltando sem ninguém
+  // ver.
   const { geoBounds } = await import('d3-geo');
   for (const feature of features) {
     for (const [index, island] of islandsOf(feature.geometry).entries()) {
       if (!island.length) continue;
       const own = ownBounds(island);
+      const label = `${feature.properties.i} (${feature.properties.n}) ilha ${index}`;
+      const area = ringArea(island[0]);
+      if (isComplement(area)) {
+        problems.push(
+          `${label}: o d3-geo lê a ilha como "a esfera menos a ilha" `
+          + `(área ${area.toFixed(4)} de ${FULL_SPHERE.toFixed(4)})`,
+        );
+        continue;
+      }
+      // Os limites ainda são conferidos, com a folga derivada da aresta. Numa
+      // ilha que cruza o antimeridiano os limites saem com a longitude virada
+      // (minLng maior que maxLng), e a comparação não quer dizer nada — quem
+      // protege esse caso é a área, acima.
+      if (own.lng[0] < -170 && own.lng[1] > 170) continue;
       const bounds = geoBounds({ type: 'Polygon', coordinates: island });
       const finite = bounds.every((pair) => pair.every((value) => Number.isFinite(value)));
       if (!finite) {
-        problems.push(
-          `${feature.properties.i} (${feature.properties.n}) ilha ${index}: o d3-geo não devolveu limites utilizáveis`,
-        );
-        continue;
-      }
-      const ownLngSpan = own.lng[1] - own.lng[0];
-      const boundsLngSpan = bounds[1][0] - bounds[0][0];
-      const label = `${feature.properties.i} (${feature.properties.n}) ilha ${index}`;
-      if (crossesAntimeridian(own)) {
-        // Não dá para distinguir "ilha no antimeridiano" de "anel virado" pelos
-        // limites: os dois devolvem o mundo. A guarda pula esta ilha e diz que
-        // pulou, em vez de reprovar uma ilha legítima.
-        skippedAntimeridian.push(label);
-        continue;
-      }
-      if (boundsLngSpan >= WORLD_SPAN && ownLngSpan < WORLD_SPAN) {
-        problems.push(
-          `${label}: o d3-geo leu a ilha como "a esfera menos a ilha" e devolveu os limites do mundo `
-          + `(longitude de ${bounds[0][0].toFixed(1)} a ${bounds[1][0].toFixed(1)} para uma ilha de `
-          + `${own.lng[0].toFixed(2)} a ${own.lng[1].toFixed(2)})`,
-        );
+        problems.push(`${label}: o d3-geo não devolveu limites utilizáveis`);
         continue;
       }
       const excess = Math.max(
@@ -355,7 +381,6 @@ export async function verifyIslandMeshes(features, root) {
       for (const [index, island] of islandsOf(feature.geometry).entries()) {
         if (!island.length) continue;
         const own = ownBounds(island);
-        if (crossesAntimeridian(own)) continue;
         let mesh;
         try {
           mesh = triangulate(island, { resolution: 5 });
@@ -381,5 +406,5 @@ export async function verifyIslandMeshes(features, root) {
     }
   }
 
-  return { problems, meshMeasured: Boolean(triangulate), skippedAntimeridian };
+  return { problems, meshMeasured: Boolean(triangulate) };
 }

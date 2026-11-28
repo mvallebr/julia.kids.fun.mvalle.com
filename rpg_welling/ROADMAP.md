@@ -299,7 +299,7 @@ Antes de qualquer commit:
 1. `npm run verify` passa — ele já roda o grep PCRE de CJK, o build e os testes
    (texto CJK já corrompeu arquivos três vezes).
 2. `npm run build` passa.
-3. `npm test` passa (baseline hoje: **419**; eram 39 antes das rodadas 1-2, 141
+3. `npm test` passa (baseline hoje: **420**; eram 39 antes das rodadas 1-2, 141
    depois da rodada 2, 255 no meio da rodada 3, 374 antes do conserto do
    celular).
 4. Se tocou `world.js` ou qualquer builder: **teste de fumaça de boot** passa.
