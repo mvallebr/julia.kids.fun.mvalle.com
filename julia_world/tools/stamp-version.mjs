@@ -31,14 +31,16 @@ const hashOf = (relative) => createHash('sha256')
 // mesmo sem um país ter mudado. Hashear o arquivo inteiro fazia o `?v=`
 // do dado virar um cache miss diário — o navegador baixava 525 kB de novo
 // por nada. A data sai da conta; o resto do arquivo, não.
-const hashOfData = () => createHash('sha256')
+export const hashOfData = (texto) => createHash('sha256')
   .update(
-    readFileSync(join(appRoot, 'data/earth-data.js'), 'utf8')
+    (texto ?? readFileSync(join(appRoot, 'data/earth-data.js'), 'utf8'))
       .replace(/"built":"[^"]*"/, '"built":"<data do build>"'),
   )
   .digest('hex')
   .slice(0, 12);
 
+// Importado por um teste, o script não pode reescrever o index.html.
+const executadoDireto = process.argv[1] && process.argv[1].endsWith('stamp-version.mjs');
 const html = readFileSync(htmlPath, 'utf8');
 const targets = [
   { pattern: /lib\/app\.bundle\.js\?v=[A-Za-z0-9._-]*/, stamp: `lib/app.bundle.js?v=${hashOf('lib/app.bundle.js')}` },
@@ -56,7 +58,9 @@ for (const { pattern, stamp } of targets) {
 
 if (replaced === html) {
   console.log('?v= já são os hashes dos arquivos');
-} else {
+} else if (executadoDireto) {
   writeFileSync(htmlPath, replaced);
   console.log(`?v= gravado: ${targets.map((t) => t.stamp).join(' | ')}`);
+} else {
+  console.log(`?v= seria gravado: ${targets.map((t) => t.stamp).join(' | ')}`);
 }

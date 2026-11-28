@@ -162,10 +162,17 @@
          dentro dela. */
       max-height: calc(100vh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
       max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-      overflow-y: auto;
-      touch-action: pan-y; overscroll-behavior: contain;
+      /* Rola o TEXTO, e não a caixa. Rolando a caixa, o botão de fechar (que
+         fica pendurado fora do canto, em -12px) era recortado pelo overflow —
+         e os botões de resposta desciam junto com o texto. Assim o nome de
+         quem fala e as opções ficam sempre visíveis, e só a fala rola. */
+      display: flex; flex-direction: column; overflow: visible;
       background: rgba(24, 19, 50, .96); border: 2px solid rgba(245, 197, 66, .55);
       border-radius: 22px; padding: 14px 16px 14px; box-shadow: 0 18px 44px rgba(0,0,0,.5);
+    }
+    #dialogText {
+      overflow-y: auto; min-height: 0;
+      touch-action: pan-y; overscroll-behavior: contain;
     }
     #dialogName { font-weight: 700; color: #ffd166; font-size: 15.5px; margin-bottom: 5px; }
     .dialog-head { display: flex; align-items: center; justify-content: space-between; }

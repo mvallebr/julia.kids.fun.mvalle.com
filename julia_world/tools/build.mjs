@@ -225,7 +225,12 @@ if (check.problems.length) {
   process.exit(1);
 } else {
   const islands = features.reduce((n, f) => n + (f.geometry.type === 'MultiPolygon' ? f.geometry.coordinates.length : 1), 0);
-  console.log(`geometria verificada: ${islands} ilha(s) de ${features.length} país(es) dentro das próprias fronteiras`);
+  // A mensagem diz O QUE foi verificado. "Dentro das próprias fronteiras" é a
+  // afirmação forte, e ela vale só quando a medição da malha rodou.
+  const forte = check.meshMeasured
+    ? 'dentro das próprias fronteiras'
+    : 'com os limites certos (a medição da malha não rodou)';
+  console.log(`geometria verificada: ${islands} ilha(s) de ${features.length} país(es) ${forte}`);
 }
 
 const out = {

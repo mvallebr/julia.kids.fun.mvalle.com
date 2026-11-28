@@ -42,15 +42,19 @@ export function ringShoelace(ring) {
 }
 
 /**
- * Inverte o sentido de um anel FECHADO, mantendo o fechamento no lugar.
+ * Inverte o sentido de um anel.
  *
- * Um `reverse()` ingênuo trocaria a primeira e a última posição, e o anel
- * ficaria com o ponto duplicado no começo e nenhum no fim - e aí o anel deixa
- * de ser fechado, que é pior que a orientação errada.
+ * Inverter um anel FECHADO não o abre: o primeiro e o último ponto são o mesmo,
+ * então depois do.reverse() eles continuam sendo o mesmo. A inversão troca o
+ * sentido do percorrido e pronto.
+ *
+ * Menos de quatro pontos não é um anel, e a validação estrutural reprova
+ * esse caso — aqui a função só devolve o anel intacto, para a normalização
+ * não anunciar uma correção que não fez.
  */
 function reverseRing(ring) {
   if (ring.length < 4) return ring;
-  return [ring[0], ...ring.slice(1, -1).reverse(), ring[ring.length - 1]];
+  return [...ring].reverse();
 }
 
 function isPolygon(geometry) {
@@ -324,5 +328,5 @@ export async function verifyIslandMeshes(features, root) {
     }
   }
 
-  return { skipped: false, problems };
+  return { problems, meshMeasured: Boolean(triangulate) };
 }

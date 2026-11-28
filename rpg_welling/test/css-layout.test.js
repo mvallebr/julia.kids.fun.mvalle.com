@@ -29,6 +29,14 @@ const blocoDe = (seletor) => {
   return match[1];
 };
 
+// O MESMO bloco, sem os comentários.
+//
+// Um bloco de CSS é cheio de PROSA — e a prosa menciona as palavras que o
+// teste procura. A mutação `max-height: 88dvh` -> `88vh` deixava o teste
+// verde, porque o comentário acima da regra dizia "dvh". Asserção de CSS tem
+// que olhar a DECLARAÇÃO, não o texto em volta dela.
+const declaracoesDe = (seletor) => blocoDe(seletor).replace(/\/\*[\s\S]*?\*\//g, '');
+
 test('o corpo bloqueia o toque - é o que protege o arrasto do mundo 3D', () => {
   // Se essa regra cair, o dedo passa a girar o mundo ao arrastar um painel, e
   // o jogo fica injogável de um jeito diferente. O teste registra que a regra
@@ -42,9 +50,9 @@ test('todo painel rolável tem o seu próprio touch-action', () => {
   // `overflow-y: auto` dentro de um corpo sem toque NÃO rola no toque, e
   // tudo abaixo da dobra (as opções de resposta do quiz, os botões do
   // minijogo) fica inalcançável. Cada contêiner rolável precisa do seu.
-  const rolavel = ['.rpg-panel', '.backdrop', '.rpg-story, .rpg-select, .rpg-ending', '#journal', '#dialog'];
+  const rolavel = ['.rpg-panel', '.backdrop', '.rpg-story, .rpg-select, .rpg-ending', '#journal', '#dialogText'];
   for (const seletor of rolavel) {
-    const css = blocoDe(seletor);
+    const css = declaracoesDe(seletor);
     assert.match(css, /touch-action:\s*pan-y/, `${seletor} precisa de touch-action: pan-y`);
     assert.match(css, /overscroll-behavior:\s*contain/, `${seletor} precisa de overscroll-behavior: contain`);
   }
@@ -55,13 +63,27 @@ test('todo painel rolável tem teto de altura', () => {
   // topo E rodapé, porque o excesso do início do bloco não é rolável. O teto
   // evita isso, e o `dvh` evita que o teto seja calculado sobre a altura
   // grande da viewport (com a barra de URL escondida).
-  for (const seletor of ['.rpg-panel', '#journal']) {
-    const css = blocoDe(seletor);
+  for (const seletor of ['.rpg-panel', '#journal', '#dialog']) {
+    const css = declaracoesDe(seletor);
     assert.match(css, /max-height:/, `${seletor} precisa de max-height`);
-    assert.match(css, /dvh/, `${seletor} precisa de dvh (a altura real da viewport no celular)`);
+    // A DECLARAÇÃO, não a prosa: `max-height: 88dvh` tem que estar no CSS.
+    assert.match(css, /max-height:[^;]*dvh/, `${seletor} precisa de dvh (a altura real da viewport no celular)`);
   }
-  const backdrop = blocoDe('.backdrop');
+  const backdrop = declaracoesDe('.backdrop');
   assert.match(backdrop, /overflow-y:\s*auto/, 'o backdrop precisa ser o rolador');
+});
+
+test('as três travas do conserto do celular estão no CSS', () => {
+  // Cada uma destas estava no conserto e nenhuma tinha teste: apagá-las
+  // deixava a suíte verde. São a diferença entre "o painel rola" e "o painel
+  // rola e o topo não some".
+  const painel = declaracoesDe('.rpg-panel');
+  assert.match(painel, /margin:\s*auto/, 'sem margin auto o painel não encosta no topo quando é alto demais');
+  // A regra do flex-shrink vive num bloco próprio, com seletor de filho.
+  const filhos = declaracoesDe('.rpg-story > *, .rpg-select > *, .rpg-ending > *');
+  assert.match(filhos, /flex-shrink:\s*0/, 'sem flex-shrink 0 o texto do capítulo é espremido em vez de rolar');
+  const fechar = declaracoesDe('#journalClose');
+  assert.match(fechar, /position:\s*sticky/, 'o fechar do caderno precisa ficar grudado');
 });
 
 test('o caderno desconta as duas áreas seguras', () => {

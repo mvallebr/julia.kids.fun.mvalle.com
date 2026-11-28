@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import {
   ringShoelace, normalizeWinding, validateStructure, verifyIslandMeshes,
 } from '../tools/geometry-guard.mjs';
+import { hashOfData } from '../tools/stamp-version.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const EARTH = JSON.parse(
@@ -57,6 +58,17 @@ test('a malha de cada ilha fica dentro da própria ilha', async () => {
   assert.deepEqual(result.problems, [], `ilhas com a malha fora do país:\n${result.problems.join('\n')}`);
 });
 
+test('o hash do dado ignora a data do build', () => {
+  // O arquivo de dados carrega `built`, que muda todo dia. Se a data entrar na
+  // conta, o `?v=` vira cache miss diário sem nenhuma mudança de verdade.
+  const hoje = 'window.__EARTH__={"built":"2026-11-28","features":[]};';
+  const amanha = 'window.__EARTH__={"built":"2026-11-29","features":[]};';
+  assert.equal(hashOfData(hoje), hashOfData(amanha), 'a data do build entrou no hash');
+  // E o resto do conteúdo tem que entrar.
+  const outro = 'window.__EARTH__={"built":"2026-11-28","features":[1]};';
+  assert.notEqual(hashOfData(hoje), hashOfData(outro), 'o conteúdo não entrou no hash');
+});
+
 test('a guarda PEGA o defeito: os dados crus de Malta', async () => {
   // O teste acima diz que o dado de HOJE está bom. Este diz que a guarda
   // sabe dizer que o dado está RUIM — senão ela passa em cima de qualquer
@@ -68,8 +80,11 @@ test('a guarda PEGA o defeito: os dados crus de Malta', async () => {
   const result = await verifyIslandMeshes([feature], root);
   assert.ok(result.problems.length > 0, 'a guarda passou em cima da Malta crua');
   assert.match(result.problems.join('\n'), /MLT/);
-  // A mensagem tem que dizer o que aconteceu, não só que algo aconteceu.
-  assert.match(result.problems.join('\n'), /esfera menos a ilha|malha sai da ilha/);
+  // A mensagem tem que ser a da checagem PRIMÁRIA (os limites do d3-geo), e
+  // não a da medição da malha. As duas pegam a Malta crua sozinhas, e por isso
+  // aceitar "qualquer uma das duas" deixava a primária sem tranca: desligar o
+  // laço dela deixava a suíte toda verde.
+  assert.match(result.problems.join('\n'), /esfera menos a ilha/);
 });
 
 test('a guarda reprova geometria que a normalização não conserta', () => {
@@ -143,4 +158,19 @@ test('o pino de Malta continua clicável e ancorado no lugar', () => {
   assert.match(css, /pointer-events:\s*auto/, 'o pino precisa receber o clique');
   assert.match(css, /translate:\s*0\s+-50%/, 'o pino precisa ficar ancorado pela base');
   assert.doesNotMatch(css, /translate:\s*-50%/, 'o translate do pino soma com o do CSS2DRenderer');
+});
+
+test('o pino de Malta para a propagação do ponteiro', () => {
+  // O bug do pino era uma CORRIDA: o globe.gl dispara o clique do país dentro
+  // de um requestAnimationFrame, ou seja, depois do `click` do navegador. O
+  // pino abria Malta e um quadro depois o globo sobrescrevia com a Itália.
+  // O que impede é o `pointerdown` parar a propagação — o listener do
+  // container do globe.gl é de bolha, e nunca chega a marcar o toque.
+  const app = readFileSync(join(root, 'src/app.js'), 'utf8');
+  const bloco = app.match(/\.htmlElement\(\(f\) => \{([\s\S]*?)\n  \}\);/);
+  assert.ok(bloco, 'não achei o acessor htmlElement do atlas');
+  const codigo = bloco[1];
+  assert.match(codigo, /addEventListener\('pointerdown'[\s\S]*?stopPropagation\(\)/, 'o pino precisa parar o pointerdown');
+  assert.match(codigo, /addEventListener\('pointerup'[\s\S]*?stopPropagation\(\)/, 'o pino precisa parar o pointerup');
+  assert.match(codigo, /hideTooltip\(\)/, 'o pino precisa esconder o tooltip do país que está por baixo');
 });
