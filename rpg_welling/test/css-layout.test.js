@@ -79,11 +79,24 @@ test('as três travas do conserto do celular estão no CSS', () => {
   // rola e o topo não some".
   const painel = declaracoesDe('.rpg-panel');
   assert.match(painel, /margin:\s*auto/, 'sem margin auto o painel não encosta no topo quando é alto demais');
+  assert.match(painel, /overflow-y:\s*auto/, 'sem overflow o painel não rola');
   // A regra do flex-shrink vive num bloco próprio, com seletor de filho.
   const filhos = declaracoesDe('.rpg-story > *, .rpg-select > *, .rpg-ending > *');
   assert.match(filhos, /flex-shrink:\s*0/, 'sem flex-shrink 0 o texto do capítulo é espremido em vez de rolar');
   const fechar = declaracoesDe('#journalClose');
   assert.match(fechar, /position:\s*sticky/, 'o fechar do caderno precisa ficar grudado');
+});
+
+test('no diálogo rola o texto, e não a caixa', () => {
+  // A caixa do diálogo tem o botão de fechar PENDURADO fora do canto. Com
+  // `overflow` nela, esse botão era recortado — e os botões de resposta
+  // desciam junto com o texto. Rolar o texto mantém o nome de quem fala e as
+  // opções visíveis, e o ✕ para de ser cortado.
+  const dialogo = declaracoesDe('#dialog');
+  assert.match(dialogo, /overflow:\s*visible/, 'a caixa do diálogo não pode recortar o botão de fechar');
+  const texto = declaracoesDe('#dialogText');
+  assert.match(texto, /overflow-y:\s*auto/, 'é o texto que rola');
+  assert.match(texto, /min-height:\s*0/, 'sem min-height 0 o texto não encolhe para rolar');
 });
 
 test('o caderno desconta as duas áreas seguras', () => {

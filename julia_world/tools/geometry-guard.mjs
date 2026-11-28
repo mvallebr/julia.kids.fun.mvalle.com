@@ -32,6 +32,38 @@
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 
+/**
+ * Distância esférica entre dois pontos, em graus.
+ *
+ * A longitude vai de -180 a 180, então uma aresta que atravessa o
+ * antimeridiano tem DOIS graus, não 358. Medir pelo `Math.hypot` cru dava
+ * 358 e inflava a folga da guarda a ponto de ela parar de reprovar.
+ */
+export function sphericalDistance(a, b) {
+  const toRad = Math.PI / 180;
+  const dLat = (b[1] - a[1]) * toRad;
+  let dLng = (b[0] - a[0]) * toRad;
+  dLng = ((((dLng + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI;
+  const lat1 = a[1] * toRad;
+  const lat2 = b[1] * toRad;
+  const h = Math.sin(dLat / 2) ** 2
+    + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  return 2 * Math.asin(Math.min(1, Math.sqrt(h))) * (180 / Math.PI);
+}
+
+/**
+ * A ilha cruza o antimeridiano?
+ *
+ * Nesse caso o d3-geo devolve os limites do MUNDO — tanto para um anel
+ * legítimo quanto para um anel virado. A checagem de limites não distingue os
+ * dois casos, e uma ilha legítima no antimeridiano seria reprovada por engano.
+ * A ORIENTAÇÃO continua sendo conferida em separado, pela validação
+ * estrutural, que é exata e não depende do d3-geo.
+ */
+function crossesAntimeridian(own) {
+  return own.lng[0] < -170 && own.lng[1] > 170;
+}
+
 /** Área com sinal de um anel (shoelace). Negativo = horário. */
 export function ringShoelace(ring) {
   let sum = 0;
@@ -185,6 +217,38 @@ export function validateStructure(feature) {
 }
 
 /**
+ * A folga da checagem, em graus: de quanto a malha pode passar da caixa da
+ * ilha sem que isso seja defeito.
+ *
+ * Não é um número mágico: o d3-geo trabalha na esfera, e o polígono esférico
+ * avança um pouco além da caixa plana do anel. O avanço cresce com o quadrado
+ * do comprimento da aresta (para uma aresta de L radianos, o desvio é da ordem
+ * de L²/8). Medido no conjunto atual: o maior avanço legítimo é 0,0123 grau
+ * (Sudão), e um polígono de 10 graus já falharia com a tolerância antiga de
+ * 0,01.
+ *
+ * A aresta é medida ENTRE PONTOS DE UM MESMO ANEL, e em distância esférica.
+ * Duas coisas davam folga inflada e deixavam a guarda sem dente:
+ *  - a última aresta de um anel e a primeira do anel seguinte (a borda de um
+ *    buraco) não são uma aresta: achatavam a folga;
+ *  - uma aresta que atravessa o antimeridiano (179 para -179) tem DOIS graus,
+ *    não 358: a folga virava centenas de graus e a guarda passava batendo em
+ *    qualquer coisa.
+ */
+export function slackFor(island) {
+  let longest = 0;
+  for (const ring of island) {
+    for (let i = 1; i < ring.length; i += 1) {
+      const length = sphericalDistance(ring[i - 1], ring[i]);
+      if (length > longest) longest = length;
+    }
+  }
+  const radians = (longest * Math.PI) / 180;
+  // Dobro do limite teórico: o geodésico não é o arco de latitude uniforme.
+  return Math.max(0.05, ((radians * radians) / 8) * (180 / Math.PI) * 2);
+}
+
+/**
  * Verifica que a malha de cada ilha não passa da própria ilha.
  *
  * São DUAS checagens, e a ordem importa:
@@ -204,26 +268,6 @@ export function validateStructure(feature) {
  *    verificou.
  */
 export async function verifyIslandMeshes(features, root) {
-  // A tolerância NÃO é um número mágico: o d3-geo trabalha na esfera, e o
-  // polígono esférico avança um pouco além da caixa plana do anel. O avanço
-  // cresce com o quadrado do comprimento da aresta (para uma aresta de L
-  // radianos, o desvio é da ordem de L²/8). Medido no conjunto atual: o maior
-  // avanço legítimo é 0,0123 grau (Sudão), e um polígono de 10 graus já
-  // falharia com a tolerância antiga de 0,01.
-  const slackFor = (island) => {
-    const points = island.flat(1);
-    let longest = 0;
-    for (let i = 1; i < points.length; i += 1) {
-      const a = points[i - 1];
-      const b = points[i];
-      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      if (length > longest) longest = length;
-    }
-    const radians = (longest * Math.PI) / 180;
-    // Dobro do limite teórico: o geodésico não é o arco de latitude uniforme.
-    return Math.max(0.05, ((radians * radians) / 8) * (180 / Math.PI) * 2);
-  };
-
   const ownBounds = (island) => {
     const points = island.flat(1);
     const lngs = points.map((p) => p[0]);
@@ -236,6 +280,7 @@ export async function verifyIslandMeshes(features, root) {
   };
 
   const problems = [];
+  const skippedAntimeridian = [];
 
   // ── 1. Primária: os limites que o d3-geo devolve ──────────────────────────
   //
@@ -267,6 +312,13 @@ export async function verifyIslandMeshes(features, root) {
       const ownLngSpan = own.lng[1] - own.lng[0];
       const boundsLngSpan = bounds[1][0] - bounds[0][0];
       const label = `${feature.properties.i} (${feature.properties.n}) ilha ${index}`;
+      if (crossesAntimeridian(own)) {
+        // Não dá para distinguir "ilha no antimeridiano" de "anel virado" pelos
+        // limites: os dois devolvem o mundo. A guarda pula esta ilha e diz que
+        // pulou, em vez de reprovar uma ilha legítima.
+        skippedAntimeridian.push(label);
+        continue;
+      }
       if (boundsLngSpan >= WORLD_SPAN && ownLngSpan < WORLD_SPAN) {
         problems.push(
           `${label}: o d3-geo leu a ilha como "a esfera menos a ilha" e devolveu os limites do mundo `
@@ -303,6 +355,7 @@ export async function verifyIslandMeshes(features, root) {
       for (const [index, island] of islandsOf(feature.geometry).entries()) {
         if (!island.length) continue;
         const own = ownBounds(island);
+        if (crossesAntimeridian(own)) continue;
         let mesh;
         try {
           mesh = triangulate(island, { resolution: 5 });
@@ -328,5 +381,5 @@ export async function verifyIslandMeshes(features, root) {
     }
   }
 
-  return { problems, meshMeasured: Boolean(triangulate) };
+  return { problems, meshMeasured: Boolean(triangulate), skippedAntimeridian };
 }

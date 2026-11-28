@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   ringShoelace, normalizeWinding, validateStructure, verifyIslandMeshes,
+  slackFor, sphericalDistance,
 } from '../tools/geometry-guard.mjs';
 import { hashOfData } from '../tools/stamp-version.mjs';
 
@@ -173,4 +174,60 @@ test('o pino de Malta para a propagação do ponteiro', () => {
   assert.match(codigo, /addEventListener\('pointerdown'[\s\S]*?stopPropagation\(\)/, 'o pino precisa parar o pointerdown');
   assert.match(codigo, /addEventListener\('pointerup'[\s\S]*?stopPropagation\(\)/, 'o pino precisa parar o pointerup');
   assert.match(codigo, /hideTooltip\(\)/, 'o pino precisa esconder o tooltip do país que está por baixo');
+});
+
+test('a folga da guarda não é inflada por aresta fantasma', () => {
+  // A folga vem do comprimento da maior aresta. Medir errado a aresta deixa a
+  // guarda sem dente: uma folga de centenas de graus passa batendo em
+  // qualquer coisa.
+  //
+  // Caso 1: uma aresta que atravessa o antimeridiano tem DOIS graus.
+  assert.ok(sphericalDistance([179, 0], [-179, 0]) < 3, 'o antimeridiano foi medido como 358 graus');
+  const antimeridiano = [[[179, -1], [-179, -1], [-179, 1], [179, 1], [179, -1]]];
+  assert.ok(slackFor(antimeridiano) < 5, `folga inflada pelo antimeridiano: ${slackFor(antimeridiano)}`);
+
+  // Caso 2: a última aresta de um anel e a primeira do anel seguinte (a borda
+  // de um buraco) não são uma aresta.
+  const comBuraco = [
+    [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]],
+    [[2, 2], [8, 2], [8, 8], [2, 8], [2, 2]],
+  ];
+  const soOExterior = [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]];
+  assert.equal(slackFor(comBuraco), slackFor(soOExterior), 'o buraco inflou a folga');
+});
+
+test('uma ilha legítima no antimeridiano não é reprovada', async () => {
+  // Uma ilha que atravessa o antimeridiano é legítima, e os limites do d3-geo
+  // saem com a longitude virada (minLng maior que maxLng). A guarda tem que
+  // aguentar esse caso sem chamar de defeito — e sem inflar a folga, que é o
+  // que a faria deixar passar qualquer coisa.
+  const feature = {
+    properties: { i: 'ZZ', n: 'Teste' },
+    geometry: {
+      type: 'Polygon',
+      coordinates: [[[179, -1], [-179, -1], [-179, 1], [179, 1], [179, -1]]],
+    },
+  };
+  const result = await verifyIslandMeshes([feature], root);
+  assert.deepEqual(result.problems, [], `ilha legítima reprovada:\n${result.problems.join('\n')}`);
+  assert.deepEqual(validateStructure(feature), [], 'a ilha legítima devia passar na validação estrutural');
+  // E a guarda tem que DECLARAR que pulou, em vez de fingir que conferiu.
+  assert.equal(result.skippedAntimeridian.length, 1, 'a guarda pulou a ilha sem dizer');
+});
+
+test('a folga pequena ainda reprova um defeito de verdade', async () => {
+  // O teste de cima é o caso legítimo; este é o defeito. A ilha está no
+  // antimeridiano e o anel está na orientação errada: o d3-geo vai ler
+  // "a esfera menos a ilha", e a guarda tem que dizer.
+  const feature = {
+    properties: { i: 'ZZ', n: 'Teste' },
+    geometry: {
+      type: 'Polygon',
+      coordinates: [[[179, -1], [179, 1], [-179, 1], [-179, -1], [179, -1]]],
+    },
+  };
+  // No antimeridiano, os limites não distinguem anel virado de anel legítimo.
+  // Quem pega o anel virado é a validação estrutural, que confere a
+  // ORIENTAÇÃO — e essa é exata, sem depender do d3-geo.
+  assert.deepEqual(validateStructure(feature).length > 0, true, 'a validação estrutural aceitou o anel virado');
 });

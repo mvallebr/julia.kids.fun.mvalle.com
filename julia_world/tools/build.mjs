@@ -231,6 +231,13 @@ if (check.problems.length) {
     ? 'dentro das próprias fronteiras'
     : 'com os limites certos (a medição da malha não rodou)';
   console.log(`geometria verificada: ${islands} ilha(s) de ${features.length} país(es) ${forte}`);
+  // A guarda não consegue conferir uma ilha que cruza o antimeridiano: o
+  // d3-geo devolve os limites do mundo para ela, tanto virada quanto não. Dizer
+  // quantas foram puladas é melhor que fingir que todas passaram.
+  if (check.skippedAntimeridian.length) {
+    console.log(`atenção: ${check.skippedAntimeridian.length} ilha(s) no antimeridiano não foram conferidas pela guarda:`);
+    for (const label of check.skippedAntimeridian) console.log(` - ${label}`);
+  }
 }
 
 const out = {
